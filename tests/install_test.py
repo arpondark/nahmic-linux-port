@@ -4,7 +4,8 @@ src = open('/w/tests/integration.py', encoding='utf-8').read(); exec(src[:src.ri
 check('service started by itself at login', until(lambda: sh('systemctl', '--user', 'is-active', 'linhimic', ok=False).strip() == 'active', 20))
 card('laptop_speaker', **{'device.description': 'Laptop'}); sh('pactl', 'set-default-sink', 'laptop_speaker')
 check('attached to the card and default', until(lambda: status().get('device') == 'laptop_speaker' and default() == 'linhimic', 20), status().get('device'))
-L('profile', 'Smart'); L('output', 'internal'); L('correction', '/w/my-laptop/correction.wav')
+IR = '/w/my-laptop/correction.wav'                  # not in the repository, see tools/export_windows_tuning.py
+L('profile', 'Smart'); L('output', 'internal'); L('correction', IR)
 check('this laptop\'s correction filter is loaded', until(lambda: status().get('correction'), 15)); time.sleep(1.5)
 want = {100: -.5, 250: 7.9, 400: 4.8, 1000: -3.8, 4000: -.8, 10000: 8.3}
 got = {f: round(float(tone_db(record('laptop_speaker', tone(f, .02)), f) - 20 * np.log10(.02)), 1) for f in want}

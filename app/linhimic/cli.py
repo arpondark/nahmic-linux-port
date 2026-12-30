@@ -67,7 +67,7 @@ def doctor():
     except OSError:
         cards = []
     line(bool(cards), "sound cards: " + ("; ".join(cards) or "none found by the kernel"),
-         "Recent Intel laptops need firmware: sudo apt install firmware-sof-signed (Debian/Ubuntu), then reboot.")
+         "Recent Intel laptops need firmware: alsa-sof-firmware (Fedora) or firmware-sof-signed (Ubuntu, Debian). Install it, then reboot.")
     info = pactl("info")
     line(bool(info), "sound server: " + (info or {}).get("server_name", "no answer"))
     if info:

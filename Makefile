@@ -41,7 +41,10 @@ uninstall:
 deb:
 	sh packaging/build-deb.sh
 
+rpm:
+	sh packaging/build-rpm.sh
+
 clean:
 	rm -rf build dist
 
-.PHONY: all check install uninstall deb clean
+.PHONY: all check install uninstall deb rpm clean

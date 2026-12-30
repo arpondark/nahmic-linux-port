@@ -98,7 +98,8 @@ static Bell bell_q(double fs, double hz, double q, double db)
 static Bell bell_oct(double fs, double hz, double oct, double db)
 {
     double w = 2.0 * M_PI * safe_freq(fs, hz) / fs;
-    return bell_q(fs, hz, 1.0 / (2.0 * sinh(0.5 * log(2.0) * oct * w / sin(w))), db);
+    double x = exp(0.5 * log(2.0) * oct * w / sin(w)); /* x - 1/x is 2 sinh; sinh() itself would need glibc 2.44 */
+    return bell_q(fs, hz, 1.0 / (x - 1.0 / x), db);
 }
 static inline double bell(const Bell *b, BqState *s, double x)
 {

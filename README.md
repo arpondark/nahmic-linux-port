@@ -13,31 +13,50 @@ Nahimic-style audio enhancement for Linux. It works with any sound card PipeWire
 
 There are five profiles: Music, Movie, Communication, Gaming and Smart.
 
-## Install on Ubuntu, Mint or Debian
+## Install
 
-You need Ubuntu 22.10+, Mint 22+ or Debian 12+. Copy this whole folder to the Linux machine (a USB stick is fine), open a terminal in it, and run:
+Download the file for your system from the [latest release](https://github.com/arpondark/nahmic-linux-port/releases/latest), then open a terminal in your Downloads folder. The packages are for 64-bit Intel and AMD computers.
+
+**Fedora**
 
 ```sh
-sudo apt install ./dist/linhimic_1.0.0_amd64.deb
+sudo dnf install ./linhimic-*.x86_64.rpm
+```
+
+**Ubuntu 22.10+, Mint 22+, Debian 12+**
+
+```sh
+sudo apt install ./linhimic_*_amd64.deb
+```
+
+**Then, on either one**, start it (from the next login it starts by itself):
+
+```sh
 systemctl --user daemon-reload
 systemctl --user enable --now linhimic
 ```
 
-Then open **Linhimic** from the applications menu. It starts by itself at every login.
+Open **Linhimic** from the applications menu.
 
-### On the MSI laptop this was made on
+**Arch, openSUSE, ARM and others:** download the source code and run `sh install.sh`.
 
-Load the correction filter for its built-in speakers. This makes the biggest difference:
+The packages are tested on Fedora 45 and Ubuntu 24.04 with simulated sound cards. Reports from real hardware are welcome.
+
+## Laptop speaker correction
+
+If your laptop came with Nahimic on Windows, it has a filter made for its speakers, and using it makes a big difference. Get it once on Windows, with [Python](https://www.python.org) installed, from the source code folder:
 
 ```sh
-linhimic correction my-laptop/correction.wav
+python tools/export_windows_tuning.py my-laptop
 ```
 
-It is used only while the laptop's own speakers are playing. For another laptop with Nahimic on Windows, make its filter with `python tools/export_windows_tuning.py my-laptop`.
+Copy `my-laptop/correction.wav` to Linux and load it:
 
-## Other distributions
+```sh
+linhimic correction correction.wav
+```
 
-`./install.sh` builds and installs on Fedora, Arch, openSUSE and Debian-based systems, including ARM.
+It is used only while the laptop's own speakers are playing. The filter belongs to the laptop's maker, so please don't share it.
 
 ## Use
 
@@ -55,14 +74,15 @@ linhimic surround71 on     # 7.1 for games
 
 ## If there is no sound
 
-Run `linhimic doctor`. If it finds no sound card, the problem is below Linhimic: many recent Intel laptops need `sudo apt install firmware-sof-signed` and a reboot.
+Run `linhimic doctor`. If it finds no sound card, the problem is below Linhimic: many recent Intel laptops need the package `alsa-sof-firmware` (Fedora) or `firmware-sof-signed` (Ubuntu, Debian) and a reboot.
 
 To check whether Linhimic is the cause, run `systemctl --user stop linhimic`. The sound goes straight to the card again.
 
 ## Remove
 
 ```sh
-sudo apt remove linhimic
+sudo dnf remove linhimic    # Fedora
+sudo apt remove linhimic    # Ubuntu, Mint, Debian
 rm -r ~/.config/linhimic
 ```
 
@@ -70,4 +90,4 @@ rm -r ~/.config/linhimic
 
 Written from scratch and MIT-licensed. It contains no Nahimic code. [docs/FINDINGS.md](docs/FINDINGS.md) explains what was learned from the Windows version and where this one differs. Nahimic is a trademark of its owner; this project is not affiliated with it.
 
-`my-laptop/correction.wav` is the laptop maker's own measurement. Keep it for your machine and leave it out if you publish this project. The profile and preset values in `data/profiles.json` were also read from the Windows app.
+The profile and preset values in `data/profiles.json` were read from the Windows app.
