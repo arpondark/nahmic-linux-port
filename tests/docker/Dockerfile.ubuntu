@@ -1,0 +1,7 @@
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+  build-essential dpkg-dev python3 python3-numpy python3-gi gir1.2-gtk-4.0 \
+  pipewire pipewire-bin pipewire-pulse wireplumber pulseaudio-utils libspa-0.2-modules \
+  dbus dbus-x11 xvfb x11-utils xdotool imagemagick ladspa-sdk adwaita-icon-theme fonts-dejavu-core \
+  desktop-file-utils lintian procps

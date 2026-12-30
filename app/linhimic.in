@@ -1,0 +1,5 @@
+#!/usr/bin/python3
+import sys
+sys.path.insert(0, "@PREFIX@/share/linhimic")
+from linhimic.cli import main
+sys.exit(main())

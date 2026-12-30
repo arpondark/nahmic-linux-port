@@ -1,0 +1,384 @@
+{
+ "profiles": {
+  "Music": {
+   "surround": {
+    "on": true,
+    "amount": 1.0,
+    "upmix": true,
+    "reverb": true,
+    "reverb_db": -10.0
+   },
+   "loudness": {
+    "on": true,
+    "level": 1.0
+   },
+   "voice": {
+    "on": true,
+    "db": 4.0
+   },
+   "bass": {
+    "on": true,
+    "db": 6.0
+   },
+   "treble": {
+    "on": true,
+    "db": 4.0
+   },
+   "boost_db": 0.0,
+   "eq": {
+    "on": false,
+    "bands": [
+     1.0,
+     5.0,
+     2.0,
+     -2.0,
+     -2.0,
+     0.0,
+     0.0,
+     1.0,
+     5.0,
+     2.0
+    ]
+   }
+  },
+  "Movie": {
+   "surround": {
+    "on": true,
+    "amount": 1.0,
+    "upmix": true,
+    "reverb": true,
+    "reverb_db": -10.0
+   },
+   "loudness": {
+    "on": true,
+    "level": 1.0
+   },
+   "voice": {
+    "on": true,
+    "db": 6.0
+   },
+   "bass": {
+    "on": true,
+    "db": 4.0
+   },
+   "treble": {
+    "on": false,
+    "db": 0.0
+   },
+   "boost_db": 0.0,
+   "eq": {
+    "on": true,
+    "bands": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "Communication": {
+   "surround": {
+    "on": false,
+    "amount": 1.0,
+    "upmix": false,
+    "reverb": false,
+    "reverb_db": -10.0
+   },
+   "loudness": {
+    "on": true,
+    "level": 1.0
+   },
+   "voice": {
+    "on": true,
+    "db": 8.0
+   },
+   "bass": {
+    "on": true,
+    "db": 2.0
+   },
+   "treble": {
+    "on": true,
+    "db": 4.0
+   },
+   "boost_db": 0.0,
+   "eq": {
+    "on": true,
+    "bands": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "Gaming": {
+   "surround": {
+    "on": true,
+    "amount": 1.0,
+    "upmix": true,
+    "reverb": true,
+    "reverb_db": -10.0
+   },
+   "loudness": {
+    "on": false,
+    "level": 1.0
+   },
+   "voice": {
+    "on": true,
+    "db": 6.0
+   },
+   "bass": {
+    "on": true,
+    "db": 4.0
+   },
+   "treble": {
+    "on": true,
+    "db": 3.0
+   },
+   "boost_db": 0.0,
+   "eq": {
+    "on": true,
+    "bands": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "Smart": {
+   "surround": {
+    "on": false,
+    "amount": 1.0,
+    "upmix": false,
+    "reverb": false,
+    "reverb_db": -10.0
+   },
+   "loudness": {
+    "on": false,
+    "level": 0.0
+   },
+   "voice": {
+    "on": false,
+    "db": 0.0
+   },
+   "bass": {
+    "on": false,
+    "db": 0.0
+   },
+   "treble": {
+    "on": false,
+    "db": 0.0
+   },
+   "boost_db": 0.0,
+   "eq": {
+    "on": false,
+    "bands": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ },
+ "eq_presets": {
+  "Flat": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "Communication: Balanced": [
+   -12,
+   0,
+   0,
+   -3,
+   -2,
+   0,
+   2,
+   3,
+   1,
+   0
+  ],
+  "Communication: Clear Chat": [
+   -12,
+   -4,
+   -2,
+   2,
+   0,
+   0,
+   4,
+   4,
+   5,
+   0
+  ],
+  "Communication: Livestream": [
+   -12,
+   3,
+   5,
+   2,
+   3,
+   -4,
+   0,
+   4,
+   5,
+   6
+  ],
+  "Gaming: Atmospheric": [
+   3,
+   8,
+   6,
+   -1,
+   -1,
+   0,
+   0,
+   1,
+   2,
+   3
+  ],
+  "Gaming: FPS Competition": [
+   -10,
+   -2,
+   6,
+   4,
+   0,
+   -1,
+   2,
+   3,
+   2,
+   0
+  ],
+  "Gaming: Fast-paced": [
+   -6,
+   -1,
+   3,
+   1,
+   0,
+   0,
+   1,
+   5,
+   6,
+   5
+  ],
+  "Gaming: Racing": [
+   1,
+   6,
+   7,
+   1,
+   0,
+   0,
+   0,
+   0,
+   3,
+   6
+  ],
+  "Movie: Dialogues": [
+   -3,
+   -3,
+   -1,
+   1,
+   3,
+   4,
+   5,
+   3,
+   3,
+   1
+  ],
+  "Movie: Immersion": [
+   1,
+   4,
+   5,
+   0,
+   -2,
+   -1,
+   0,
+   3,
+   5,
+   3
+  ],
+  "Music: Brilliant": [
+   0,
+   0,
+   -1,
+   -2,
+   -2,
+   0,
+   1,
+   4,
+   6,
+   2
+  ],
+  "Music: Dynamic": [
+   1,
+   5,
+   2,
+   -2,
+   -2,
+   0,
+   0,
+   1,
+   5,
+   2
+  ],
+  "Music: Heavy Bass": [
+   2,
+   7,
+   5,
+   0,
+   -1,
+   0,
+   0,
+   0,
+   2,
+   1
+  ],
+  "Music: Vocals": [
+   -3,
+   -3,
+   -2,
+   1,
+   3,
+   4,
+   5,
+   3,
+   3,
+   1
+  ]
+ },
+ "bass_hz": {
+  "headphones": 80,
+  "speakers": 125,
+  "internal": 250
+ }
+}

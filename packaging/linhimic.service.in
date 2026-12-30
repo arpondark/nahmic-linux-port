@@ -1,0 +1,14 @@
+[Unit]
+Description=Linhimic audio enhancement
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service pipewire-pulse.service
+ConditionUser=!root
+
+[Service]
+ExecStart=@PREFIX@/bin/linhimic engine
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

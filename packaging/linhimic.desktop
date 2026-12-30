@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Linhimic
+GenericName=Audio Enhancer
+Comment=Surround, bass, voice clarity, equalizer and microphone cleanup
+Exec=linhimic gui
+Icon=linhimic
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=sound;audio;equalizer;surround;bass;nahimic;
+StartupNotify=true

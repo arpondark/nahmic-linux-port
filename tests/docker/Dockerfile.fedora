@@ -1,0 +1,4 @@
+FROM fedora:latest
+RUN dnf -y install gcc make python3 python3-numpy python3-gobject gtk4 \
+  pipewire pipewire-utils pipewire-pulseaudio wireplumber pulseaudio-utils \
+  dbus-daemon dbus-x11 xorg-x11-server-Xvfb xdotool ImageMagick procps-ng ladspa && dnf clean all
