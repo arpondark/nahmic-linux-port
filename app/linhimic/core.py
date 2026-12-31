@@ -1,13 +1,24 @@
 """Settings, and their translation into engine controls and PipeWire config."""
 import copy
+import functools
+import glob
 import json
 import os
+import re
 import signal
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BANDS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
 OUTPUTS = ["auto", "headphones", "speakers", "internal"]
+SCOPES = ["internal", "all"]
+THEMES = ["system", "dark", "light"]
+MIC_PROFILES = ["Chat", "Conference"]
+POSITIONS = ["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"]
+RANGES = {"amount": (0, 1), "reverb_db": (-36, 12), "type": (1, 5), "level": (0, 1), "db": (-12, 12),
+          "boost_db": (0, 6), "bands": (-12, 12), "floor": (-40, 0), "gate_db": (-60, -10),
+          "gain": (-12, 24), "delay_ms": (0, 300), "front_db": (-12, 0)}
+REAR_IN, SHARE_IN = "linhimic.rear.input", "linhimic.share.input"
 SINK, SINK_OUT = "linhimic", "linhimic.output"
 MIC, MIC_IN = "linhimic_mic", "linhimic.mic.input"
 EC_IN, EC_SOURCE = "linhimic.echo.input", "linhimic_echo"
@@ -24,9 +35,12 @@ def plugin_path():
         os.path.normpath(os.path.join(HERE, "..", "..", "build", "linhimic.so"))])
 
 
-with open(_first([os.path.join(HERE, "..", "profiles.json"),
-                  os.path.join(HERE, "..", "..", "data", "profiles.json")]), encoding="utf-8") as _f:
-    FACTORY = json.load(_f)
+def _data(name):
+    with open(_first([os.path.join(HERE, "..", name), os.path.join(HERE, "..", "..", "data", name)]), encoding="utf-8") as f:
+        return json.load(f)
+
+
+FACTORY = _data("profiles.json")
 PROFILES = list(FACTORY["profiles"])
 EQ_PRESETS = FACTORY["eq_presets"]
 
@@ -42,10 +56,39 @@ def runtime_dir():
 
 def state_file(): return os.path.join(config_dir(), "state.json")
 def correction_file(): return os.path.join(config_dir(), "correction.wav")
+def try_file(): return os.path.join(config_dir(), "try.wav")
 def status_file(): return os.path.join(runtime_dir(), "linhimic-status.json")
 
 
+def subsystem_ids():
+    """The subsystem ids of the sound codecs, such as "146213E8"."""
+    ids = set()
+    for path in glob.glob(os.path.join(os.environ.get("LINHIMIC_ASOUND", "/proc/asound"), "card*", "codec#*")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                ids.update(x.upper() for x in re.findall(r"^Subsystem Id:\s*0x([0-9a-fA-F]{8})", f.read(), re.M))
+        except OSError:
+            pass
+    return ids
+
+
+@functools.lru_cache(maxsize=None)
+def _curve(_root):
+    curves = _data("speakers.json")
+    return next((curves[i] for i in sorted(subsystem_ids()) if i in curves), None)
+
+
+def builtin_curve():
+    """[Hz, dB] points of the correction for this laptop, or None."""
+    return _curve(os.environ.get("LINHIMIC_ASOUND"))
+
+
+OLD_MIC = {"ns": True, "floor": -30.0, "gate": False, "gate_db": -45.0,
+           "stabilizer": True, "level": 0.5, "gain": 0.0, "echo": False}
+
+
 def default_state():
+    mic = dict(OLD_MIC, echo=True)
     return {
         "power": True,
         "profile": "Music",
@@ -53,9 +96,24 @@ def default_state():
         "output": "auto",
         "surround71": False,
         "correction": True,
-        "mic": {"enabled": False, "ns": True, "floor": -30.0, "gate": False, "gate_db": -45.0,
-                "stabilizer": True, "level": 0.5, "gain": 0.0, "echo": False},
+        "correction_scope": "internal",
+        "mic": {"enabled": False, "profile": "Chat"},
+        "mic_profiles": {n: dict(mic) for n in MIC_PROFILES},
+        "easy_surround": {"on": False, "rear": "", "delay_ms": 0.0, "front_db": 0.0},
+        "sharing": {"on": False, "device": ""},
+        "tracker": False,
+        "theme": "system",
     }
+
+
+def _number(value, key):
+    lo, hi = RANGES[key]
+    v = max(lo, min(hi, value))             # clamp first: huge integers do not fit a float
+    return int(round(v)) if key == "type" else float(v)
+
+
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
 
 
 def _merge(base, new):
@@ -71,27 +129,41 @@ def _merge(base, new):
             if isinstance(v, bool):
                 base[k] = v
         elif isinstance(b, (int, float)):
-            if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v:
-                base[k] = float(v)
+            if _is_number(v):
+                base[k] = _number(v, k)
         elif isinstance(b, list):
-            if isinstance(v, list) and len(v) == len(b) and all(isinstance(x, (int, float)) for x in v):
-                base[k] = [max(-12.0, min(12.0, float(x))) for x in v]
+            if isinstance(v, list) and len(v) == len(b) and all(map(_is_number, v)):
+                base[k] = [_number(x, k) for x in v]
         elif isinstance(v, type(b)):
             base[k] = v
     return base
+
+
+def _migrate(saved):
+    """1.0 kept one flat set of microphone settings. Carry it into both
+    microphone profiles: all of it if the microphone was in use, otherwise only
+    what had been changed."""
+    mic = saved.get("mic")
+    if isinstance(mic, dict) and "mic_profiles" not in saved:
+        old = {k: v for k, v in mic.items() if k in OLD_MIC and (mic.get("enabled") is True or v != OLD_MIC[k])}
+        saved["mic_profiles"] = {n: old for n in MIC_PROFILES}
 
 
 def load_state():
     state = default_state()
     try:
         with open(state_file(), encoding="utf-8") as f:
-            _merge(state, json.load(f))
-    except (OSError, ValueError, AttributeError):
+            saved = json.load(f)
+        _migrate(saved)
+        _merge(state, saved)
+    except (OSError, ValueError, AttributeError, TypeError, RecursionError, OverflowError):
         pass
-    if state["profile"] not in state["profiles"]:
-        state["profile"] = "Music"
-    if state["output"] not in OUTPUTS:
-        state["output"] = "auto"
+    default = default_state()
+    for part, key, allowed in ((None, "profile", PROFILES), (None, "output", OUTPUTS), (None, "theme", THEMES),
+                               (None, "correction_scope", SCOPES), ("mic", "profile", MIC_PROFILES)):
+        now = state[part] if part else state
+        if now[key] not in allowed:
+            now[key] = (default[part] if part else default)[key]
     return state
 
 
@@ -128,9 +200,33 @@ def save_state(state):
             pass
 
 
-def controls(state, kind):
-    """Engine control values for the active profile on an output of this kind."""
-    p = state["profiles"][state["profile"]]
+def has_correction():
+    return os.path.exists(correction_file()) or bool(builtin_curve())
+
+
+def correction_active(state, kind):
+    """The user's own filter may be used everywhere; the built-in one only ever
+    on laptop speakers."""
+    if not state["correction"]:
+        return False
+    own = os.path.exists(correction_file())
+    return (kind == "internal" and has_correction()) or (own and state["correction_scope"] == "all")
+
+
+def profile_name(state, smart=None):
+    """The profile whose settings are in use. Smart uses the one it picked."""
+    return smart if state["profile"] == "Smart" and smart else state["profile"]
+
+
+def easy_wanted(state):
+    e = state["easy_surround"]
+    return bool(e["on"] and e["rear"] and not e["rear"].startswith("linhimic"))
+
+
+def controls(state, kind, smart=None, rear=False):
+    """Engine control values for the active profile on an output of this kind.
+    rear: a second device is playing the channels behind the listener."""
+    p = state["profiles"][profile_name(state, smart)]
     s, e = p["surround"], p["eq"]
     c = {
         "Power": state["power"], "Input Gain": 0,
@@ -139,16 +235,27 @@ def controls(state, kind):
         "Treble On": p["treble"]["on"], "Treble Gain": p["treble"]["db"],
         "Voice On": p["voice"]["on"], "Voice Gain": p["voice"]["db"],
         "Loudness On": p["loudness"]["on"], "Loudness Level": p["loudness"]["level"],
+        "Night On": p["loudness"]["night"],
         "Surround On": s["on"], "Surround Headphones": kind == "headphones", "Surround Amount": s["amount"],
+        "Surround Type": s["type"],
         "Upmix On": s["upmix"], "Reverb On": s["reverb"], "Reverb Gain": s["reverb_db"],
-        "Correction On": state["correction"] and kind == "internal", "Volume Boost": p["boost_db"],
+        "Correction On": correction_active(state, kind), "Volume Boost": p["boost_db"],
+        "Rear Out": rear, "Front Gain": state["easy_surround"]["front_db"] if rear else 0,
     }
     c.update({"EQ " + b: g for b, g in zip(BANDS, e["bands"])})
     return {k: float(v) for k, v in c.items()}
 
 
+def rear_controls(state, stereo):
+    return {"Copy Front": float(stereo), "Delay": float(state["easy_surround"]["delay_ms"])}
+
+
+def mic_settings(state):
+    return state["mic_profiles"][state["mic"]["profile"]]
+
+
 def mic_controls(state):
-    m = state["mic"]
+    m = mic_settings(state)
     return {k: float(v) for k, v in {
         "Power": state["power"], "Noise Suppression On": m["ns"], "Noise Floor": m["floor"], "Gate On": m["gate"],
         "Gate Threshold": m["gate_db"], "Stabilizer On": m["stabilizer"], "Stabilizer Level": m["level"],
@@ -157,40 +264,79 @@ def mic_controls(state):
 
 def graph_key(state):
     """The settings that need the audio graph to be rebuilt when they change."""
-    m = state["mic"]
+    on = state["mic"]["enabled"]
     try:
-        ir = os.stat(correction_file()).st_mtime_ns
+        st = os.stat(correction_file())
+        ir = st.st_mtime_ns, st.st_size, st.st_ino
     except OSError:
         ir = 0
-    return state["surround71"], m["enabled"], m["enabled"] and m["echo"], ir
+    return state["surround71"] or easy_wanted(state), on, on and mic_settings(state)["echo"], ir
 
 
-def engine_config(state, kind):
+def client_config(modules):
     """A stand-alone PipeWire client config. JSON is valid SPA-JSON."""
-    plugin = plugin_path()
-    wide = state["surround71"]
-    pos = ["FL", "FR", "FC", "LFE", "RL", "RR", "SL", "SR"] if wide else ["FL", "FR"]
-    modules = [
+    base = [
         {"name": "libpipewire-module-rt", "args": {"nice.level": -11}, "flags": ["ifexists", "nofail"]},
         {"name": "libpipewire-module-protocol-native"},
         {"name": "libpipewire-module-client-node"},
         {"name": "libpipewire-module-adapter"},
+    ]
+    return {
+        "context.properties": {"log.level": 2, "application.name": "Linhimic"},
+        "context.spa-libs": {"audio.convert.*": "audioconvert/libspa-audioconvert", "support.*": "support/libspa-support"},
+        "context.modules": base + modules,
+    }
+
+
+def _link(name, target, pos, **props):
+    """Stream properties that stay with one target and never fall back to another."""
+    return {"node.name": name, "node.description": "Linhimic", "target.object": target,
+            "node.dont-reconnect": True, "node.dont-fallback": True, "node.passive": True,
+            "state.restore-target": False, "audio.channels": len(pos), "audio.position": pos, **props}
+
+
+def rear_config(state, device, stereo):
+    """Easy Surround: from our sink's monitor to the device behind the listener."""
+    return client_config([{"name": "libpipewire-module-filter-chain", "args": {
+        "node.description": "Linhimic rear speakers", "media.name": "Linhimic rear speakers",
+        "filter.graph": {
+            "nodes": [{"type": "ladspa", "name": "rear", "plugin": plugin_path(), "label": "linhimic_rear",
+                       "control": rear_controls(state, stereo)}],
+            "inputs": ["rear:In " + p for p in POSITIONS], "outputs": ["rear:Out L", "rear:Out R"]},
+        "capture.props": _link(REAR_IN, SINK, POSITIONS, **{"stream.capture.sink": True}),
+        "playback.props": _link("linhimic.rear.output", device, ["FL", "FR"])}}])
+
+
+def share_config(source, device):
+    """Sound Sharing: what the first device plays, on a second one too."""
+    return client_config([{"name": "libpipewire-module-loopback", "args": {
+        "node.description": "Linhimic sharing", "media.name": "Linhimic sharing",
+        "capture.props": _link(SHARE_IN, source, ["FL", "FR"], **{"stream.capture.sink": True}),
+        "playback.props": _link("linhimic.share.output", device, ["FL", "FR"])}}])
+
+
+def engine_config(state, kind, smart=None):
+    plugin = plugin_path()
+    wide = graph_key(state)[0]
+    pos = POSITIONS if wide else ["FL", "FR"]
+    modules = [
         {"name": "libpipewire-module-filter-chain", "args": {
             "node.description": "Linhimic", "media.name": "Linhimic",
             "filter.graph": {
                 "nodes": [{"type": "ladspa", "name": "fx", "plugin": plugin,
-                           "label": "linhimic_71" if wide else "linhimic_stereo", "control": controls(state, kind)}],
+                           "label": "linhimic_71" if wide else "linhimic_stereo",
+                           "control": controls(state, kind, smart)}],
                 "inputs": ["fx:In " + p for p in pos], "outputs": ["fx:Out L", "fx:Out R"]},
             "capture.props": {"node.name": SINK, "node.description": "Linhimic", "media.class": "Audio/Sink",
+                              "monitor.channel-volumes": True,    # what listens in follows the volume
                               "audio.channels": len(pos), "audio.position": pos},
             "playback.props": {"node.name": SINK_OUT, "node.description": "Linhimic output", "node.passive": True,
                                "audio.channels": 2, "audio.position": ["FL", "FR"]}}},
     ]
-    m = state["mic"]
-    if m["enabled"]:
+    if state["mic"]["enabled"]:
         capture = {"node.name": MIC_IN, "node.description": "Linhimic microphone input", "node.passive": True,
                    "audio.channels": 1, "audio.position": ["MONO"]}
-        if m["echo"]:
+        if mic_settings(state)["echo"]:
             capture["target.object"] = EC_SOURCE
             modules.append({"name": "libpipewire-module-echo-cancel", "flags": ["nofail"], "args": {
                 "library.name": "aec/libspa-aec-webrtc", "monitor.mode": True, "audio.channels": 1,
@@ -207,11 +353,65 @@ def engine_config(state, kind):
             "capture.props": capture,
             "playback.props": {"node.name": MIC, "node.description": "Linhimic microphone",
                                "media.class": "Audio/Source", "audio.channels": 1, "audio.position": ["MONO"]}}})
-    return {
-        "context.properties": {"log.level": 2, "application.name": "Linhimic"},
-        "context.spa-libs": {"audio.convert.*": "audioconvert/libspa-audioconvert", "support.*": "support/libspa-support"},
-        "context.modules": modules,
-    }
+    return client_config(modules)
+
+
+# -- Smart profile ------------------------------------------------------------
+PRIORITY = ["Communication", "Gaming", "Movie", "Music"]
+ROLES = {"phone": "Communication", "communication": "Communication", "game": "Gaming",
+         "movie": "Movie", "video": "Movie", "music": "Music"}
+# words in an application's name, program or id; the first row that matches wins
+APPS = [
+    ("Communication", "discord vesktop zoom teams skype slack signal telegram element mumble teamspeak ts3client "
+                      "linphone jitsi whatsapp webex webcord"),
+    ("Gaming", "steam wine wine64 preloader proton lutris heroic gamescope retroarch minecraft exe"),
+    ("Music", "spotify rhythmbox clementine strawberry audacious amberol lollypop elisa cmus deadbeef quodlibet "
+              "tidal cider musikcube mpd ncspot g4music gapless youtubemusic"),
+    ("Movie", "vlc mpv totem celluloid kodi smplayer haruna dragon jellyfin plex stremio showtime firefox "
+              "chrome chromium brave msedge edge opera vivaldi librewolf epiphany zen"),
+]
+
+
+def stream_profile(props):
+    """The profile that suits one playing stream, or None."""
+    role = str(props.get("media.role", "")).lower()
+    if role in ("event", "notification"):
+        return None
+    if role in ROLES:
+        return ROLES[role]
+    text = " ".join(str(props.get(k, "")) for k in ("application.name", "application.process.binary", "application.id"))
+    words = set(re.split(r"[^a-z0-9]+", text.lower().replace("youtube music", "youtubemusic").replace("youtube-music", "youtubemusic")))
+    return next((name for name, apps in APPS if words & set(apps.split())), None)
+
+
+def own_stream(props):
+    return str(props.get("node.name", "")).startswith("linhimic") or props.get("application.name") == "Linhimic"
+
+
+def smart_pick(streams):
+    """The best profile for the streams of `pactl -f json list sink-inputs`."""
+    found = {stream_profile(p) for p in (s.get("properties") or {} for s in streams if not s.get("corked"))
+             if not own_stream(p)}
+    return next((n for n in PRIORITY if n in found), None)
+
+
+class Hold:
+    """Keeps Smart's choice for a few seconds, so that a pause between two
+    tracks does not flip the sound. A more important application wins at once."""
+    SECONDS = 4.0
+
+    def __init__(self):
+        self.value, self.until = None, None
+
+    def update(self, pick, now):
+        rank = lambda n: PRIORITY.index(n) if n else len(PRIORITY)
+        if rank(pick) <= rank(self.value):
+            self.value, self.until = pick, None
+        elif self.until is None:
+            self.until = now + self.SECONDS
+        elif now >= self.until:
+            self.value, self.until = pick, None
+        return self.value
 
 
 def classify(sink):

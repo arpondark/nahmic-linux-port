@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 from . import __version__, core
+from .audio import import_correction
 
 EFFECTS = {"surround": "amount", "loudness": "level", "voice": "db", "bass": "db", "treble": "db"}
 ON = {"on": True, "off": False}
@@ -22,22 +23,9 @@ def start_engine():
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def import_correction(path):
-    """Copy an impulse response WAV into place. Raises ValueError if unusable."""
-    with open(path, "rb") as f:
-        head = f.read(12)
-    if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
-        raise ValueError("that is not a WAV file")
-    if os.path.getsize(path) > 4 << 20:
-        raise ValueError("that file is too large for a correction filter")
-    os.makedirs(core.config_dir(), mode=0o700, exist_ok=True)
-    tmp = core.correction_file() + ".new"
-    shutil.copyfile(path, tmp)
-    os.replace(tmp, core.correction_file())
-
-
 def show_status(state):
-    st, p = core.read_status(), state["profiles"][state["profile"]]
+    st = core.read_status()
+    p = state["profiles"][core.profile_name(state, st and st.get("smart"))]
     print("Engine:   ", "running" if st else "not running (start it with: systemctl --user start linhimic)")
     if st:
         print("Output:   ", st["device_name"], f"({st['kind']})")
@@ -45,11 +33,33 @@ def show_status(state):
             print("Microphone:", st["mic"])
         print("Speaker correction:", "active" if st["correction"] else "not active")
     print("Effects:  ", "on" if state["power"] else "off (bypassed)")
-    print("Profile:  ", state["profile"])
+    print("Profile:  ", state["profile"] + (f" (now: {st['smart']})" if st and st.get("smart") else ""))
     for n, k in EFFECTS.items():
         v = p[n][k]
         print(f"  {n:9}", "on " if p[n]["on"] else "off", f"{v:+.0f} dB" if k == "db" else f"{v:.0%}")
     print("  eq       ", "on " if p["eq"]["on"] else "off", " ".join(f"{b}:{g:+.0f}" for b, g in zip(core.BANDS, p["eq"]["bands"])))
+    print("  surround type", p["surround"]["type"], "| night", "on" if p["loudness"]["night"] else "off")
+    e, sh = state["easy_surround"], state["sharing"]
+    print("Easy Surround:", f"on, rear {e['rear'] or 'not chosen'}, {e['delay_ms']:.0f} ms, front {e['front_db']:+.0f} dB"
+          if e["on"] else "off")
+    print("Sharing:  ", f"on, {sh['device'] or 'no second device'}" if sh["on"] else "off")
+
+
+def outputs():
+    """Names of the real outputs, for `easy` and `share`."""
+    from .engine import pactl
+    return [(s["name"], s.get("description") or s["name"]) for s in pactl("list", "sinks") or []
+            if not s["name"].startswith("linhimic") and s["name"] != "auto_null"]
+
+
+def second_device(ap, part, key, value):
+    """on, off, or the name of the device to use (which also switches it on)."""
+    if value in ON:
+        part["on"] = ON[value]
+        return
+    if value not in [n for n, _ in outputs()]:
+        ap.error(f"no output is called {value!r}; `linhimic devices` lists them")
+    part.update({key: value, "on": True})
 
 
 def doctor():
@@ -89,7 +99,8 @@ def main(argv=None):
     for n, h in (("gui", "open the control panel"), ("engine", "run the audio engine in the foreground"),
                  ("status", "show current settings"), ("on", "enable all processing"), ("off", "bypass all processing"),
                  ("toggle", "switch processing on or off"), ("doctor", "check the sound setup"),
-                 ("reset", "restore factory settings for the current profile")):
+                 ("reset", "restore factory settings for the current profile"),
+                 ("devices", "list the outputs")):
         sub.add_parser(n, help=h)
     s = sub.add_parser("profile", help="switch profile"); s.add_argument("name", nargs="?", choices=core.PROFILES)
     for n, k in EFFECTS.items():
@@ -101,7 +112,14 @@ def main(argv=None):
     s.add_argument("value", nargs="+")
     s = sub.add_parser("output", help="what you listen on"); s.add_argument("kind", choices=core.OUTPUTS)
     s = sub.add_parser("surround71", help="offer games and films a 7.1 device"); s.add_argument("value", choices=ON)
-    s = sub.add_parser("mic", help="microphone processing"); s.add_argument("value", choices=ON)
+    s = sub.add_parser("mic", help="microphone processing"); s.add_argument("value", choices=[*ON, "chat", "conference"])
+    s = sub.add_parser("type", help="surround type"); s.add_argument("number", type=int, choices=range(1, 6))
+    s = sub.add_parser("night", help="night mode of smart loudness"); s.add_argument("value", choices=ON)
+    s = sub.add_parser("scope", help="where your own correction filter is used"); s.add_argument("value", choices=core.SCOPES)
+    s = sub.add_parser("easy", help="rear speakers on a second device: on, off or its name")
+    s.add_argument("value"); s.add_argument("--delay", type=float, help="0..300 ms")
+    s.add_argument("--front", type=float, help="front volume, -12..0 dB")
+    s = sub.add_parser("share", help="play on a second device too: on, off or its name"); s.add_argument("value")
     s = sub.add_parser("correction", help="speaker correction: on, off, remove, or a WAV file"); s.add_argument("value")
     # let negative numbers through as values
     argv = sys.argv[1:] if argv is None else argv
@@ -115,6 +133,9 @@ def main(argv=None):
         return engine()
     if a.cmd == "doctor":
         return doctor()
+    if a.cmd == "devices":
+        print("\n".join(f"{n}  ({d})" for n, d in outputs()))
+        return 0
     state = core.load_state()
     p = state["profiles"][state["profile"]]
     if a.cmd == "status":
@@ -169,7 +190,26 @@ def main(argv=None):
     elif a.cmd == "surround71":
         state["surround71"] = ON[a.value]
     elif a.cmd == "mic":
-        state["mic"]["enabled"] = ON[a.value]
+        if a.value in ON:
+            state["mic"]["enabled"] = ON[a.value]
+        else:
+            state["mic"]["profile"] = a.value.capitalize()
+    elif a.cmd == "type":
+        p["surround"].update(type=a.number, on=True)
+    elif a.cmd == "night":
+        p["loudness"]["night"] = ON[a.value]
+        p["loudness"]["on"] |= ON[a.value]
+    elif a.cmd == "scope":
+        state["correction_scope"] = a.value
+    elif a.cmd == "easy":
+        e = state["easy_surround"]
+        second_device(ap, e, "rear", a.value)
+        if a.delay is not None:
+            e["delay_ms"] = max(0.0, min(300.0, a.delay))
+        if a.front is not None:
+            e["front_db"] = max(-12.0, min(0.0, a.front))
+    elif a.cmd == "share":
+        second_device(ap, state["sharing"], "device", a.value)
     elif a.cmd == "correction":
         if a.value in ON:
             state["correction"] = ON[a.value]

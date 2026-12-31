@@ -22,7 +22,9 @@ install: all
 	install -Dm644 build/linhimic.so $(DESTDIR)$(LIBDIR)/linhimic.so
 	install -d $(DESTDIR)$(SHAREDIR)/linhimic
 	install -m644 app/linhimic/*.py $(DESTDIR)$(SHAREDIR)/linhimic/
-	install -m644 data/profiles.json $(DESTDIR)$(SHAREDIR)/profiles.json
+	cd app/linhimic && find ui -type f ! -path '*/__pycache__/*' -exec sh -c \
+		'for f; do install -Dm644 "$$f" "$(abspath $(DESTDIR)$(SHAREDIR))/linhimic/$$f" || exit 1; done' sh {} +
+	install -m644 data/profiles.json data/speakers.json $(DESTDIR)$(SHAREDIR)/
 	install -d $(DESTDIR)$(PREFIX)/bin
 	sed 's|@PREFIX@|$(PREFIX)|g' app/linhimic.in > $(DESTDIR)$(PREFIX)/bin/linhimic
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/linhimic

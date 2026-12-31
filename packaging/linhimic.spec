@@ -2,11 +2,12 @@ Name:           linhimic
 Version:        %{ver}
 Release:        1
 Summary:        Audio enhancement for Linux
-License:        MIT
+# the program is MIT; the bundled font is under the SIL Open Font License
+License:        MIT AND OFL-1.1
 Source0:        linhimic-%{ver}.tar.gz
 BuildRequires:  gcc, make, systemd-rpm-macros
 Requires:       pipewire, pipewire-utils, pipewire-pulseaudio, wireplumber, pulseaudio-utils
-Requires:       python3, python3-gobject, gtk4, hicolor-icon-theme
+Requires:       python3, python3-gobject, python3-cairo, gtk4, hicolor-icon-theme
 Recommends:     alsa-sof-firmware
 # The Python files are private to the program, so no debug split is needed.
 %global debug_package %{nil}
@@ -34,7 +35,7 @@ if [ $1 -eq 1 ]; then systemctl --global enable linhimic.service >/dev/null 2>&1
 if [ $1 -eq 0 ]; then systemctl --global disable linhimic.service >/dev/null 2>&1 || :; fi
 
 %files
-%license LICENSE
+%license LICENSE app/linhimic/ui/fonts/OFL.txt
 %doc README.md
 /usr/bin/linhimic
 /usr/lib/linhimic/

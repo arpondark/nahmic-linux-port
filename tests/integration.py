@@ -1,5 +1,5 @@
 """End-to-end: simulated sound cards, the installed engine, real playback."""
-import json, os, signal, subprocess as sp, sys, time, wave
+import json, os, signal, subprocess as sp, sys, threading, time, wave
 import numpy as np
 FS = 48000
 fails = 0
@@ -50,6 +50,160 @@ def tone_db(o, f):
     return best
 def tone(f, a=.05, secs=2): s = a * np.sin(2 * np.pi * f * np.arange(int(FS * secs)) / FS); return np.array([s, s])
 L = lambda *a: sh('linhimic', *map(str, a))
+STATE = os.path.expanduser('~/.config/linhimic/state.json')
+
+def record2(a, b, x):
+    """Play x on the default sink and record what two cards receive."""
+    x = np.asarray(x); f = '/tmp/play.raw'; (x.T * 32767).astype('<i2').tofile(f)
+    procs, outs = [], []
+    for i, sink in enumerate((a, b)):
+        outs.append(f'/tmp/rec{i}.raw')
+        procs.append(sp.Popen(['parec', '-d', sink + '.monitor', '--format=float32le', '--rate=48000', '--channels=2', '--latency-msec=20'],
+                              stdout=open(outs[i], 'wb')))
+    time.sleep(.8)
+    fmt = ['--raw', '--format=s16le', '--rate=48000', f'--channels={x.shape[0]}']
+    if x.shape[0] == 8: fmt.append('--channel-map=' + MAP)
+    sp.run(['paplay'] + fmt + [f], timeout=30); time.sleep(.5)
+    res = []
+    for p, f in zip(procs, outs):
+        p.terminate(); p.wait(); d = np.fromfile(f, '<f4'); res.append(d[:len(d) // 2 * 2].reshape(-1, 2).T)
+    return res
+MAP = 'front-left,front-right,front-center,lfe,rear-left,rear-right,side-left,side-right'
+def peak_db(o, f): return round(float(tone_db(o, f)), 1) if o.shape[1] else -200.0
+def helpers(): return sh('pgrep', '-af', 'pipewire -c .*linhimic-(rear|share)', ok=False).split('\n')[:-1]
+def links():
+    """{node: names of the nodes it is linked to}"""
+    sys.path.insert(0, '/usr/share/linhimic'); from linhimic.engine import graph_objects
+    d = graph_objects(); names = {o['id']: o['info']['props'].get('node.name') for o in d if o.get('type', '').endswith(':Node')}
+    res = {}
+    for o in d:
+        if o.get('type', '').endswith(':Link'):
+            a, b = names.get(o['info']['output-node-id']), names.get(o['info']['input-node-id'])
+            res.setdefault(a, set()).add(b); res.setdefault(b, set()).add(a)
+    return res
+
+def second_devices():
+    """Easy Surround and Sound Sharing with two cards."""
+    L('reset'); L('profile', 'Smart'); L('reset'); L('output', 'auto')
+    rear = card('rear_speaker', **{'device.description': 'Rear'})
+    sh('pactl', 'set-default-sink', 'laptop_speaker')
+    until(lambda: status().get('device') == 'laptop_speaker' and default() == 'linhimic')
+    L('easy', 'rear_speaker', '--delay', 20, '--front', -6)
+    check('easy surround starts its helper', until(lambda: status().get('easy') and len(helpers()) == 1
+          and links().get('linhimic.rear.output') == {'rear_speaker'}, 15), (status().get('easy'), helpers(), links().get('linhimic.rear.output')))
+    check('the helper listens to our device only', links().get('linhimic.rear.input') == {'linhimic'}, links().get('linhimic.rear.input'))
+    time.sleep(1)
+    t = tone(1000)
+    front, back = record2('laptop_speaker', 'rear_speaker', t)
+    check('stereo: front is turned down, the rear gets a copy', abs(peak_db(front, 1000) + 32) < .5 and abs(peak_db(back, 1000) + 26) < .5,
+          (peak_db(front, 1000), peak_db(back, 1000)))
+    x = np.zeros((8, FS * 2)); x[0] = tone(500)[0]; x[4] = tone(1500)[0]
+    front, back = record2('laptop_speaker', 'rear_speaker', x)
+    front, back = (v[:, int(1.6 * FS):int(2.6 * FS)] for v in (front, back))     # once the stream has been noticed
+    check('7.1: rear channels only behind, front channels only in front', peak_db(back, 1500) > -30 and peak_db(back, 500) < -60
+          and peak_db(front, 500) > -36 and peak_db(front, 1500) < -60, (peak_db(front, 500), peak_db(front, 1500), peak_db(back, 500), peak_db(back, 1500)))
+    sh('pactl', 'set-sink-volume', 'linhimic', '50%'); time.sleep(.5)
+    front, back = record2('laptop_speaker', 'rear_speaker', t)
+    check('the volume keys change front and rear together', abs(peak_db(front, 1000) + 50) < 1 and abs(peak_db(back, 1000) + 44) < 1,
+          (peak_db(front, 1000), peak_db(back, 1000)))
+    sh('pactl', 'set-sink-volume', 'linhimic', '100%'); sh('pactl', 'set-sink-mute', 'linhimic', '1'); time.sleep(.5)
+    front, back = record2('laptop_speaker', 'rear_speaker', t)
+    check('mute silences front and rear', peak_db(front, 1000) < -70 and peak_db(back, 1000) < -70, (peak_db(front, 1000), peak_db(back, 1000)))
+    sh('pactl', 'set-sink-mute', 'linhimic', '0')
+
+    sh('pactl', 'unload-module', rear)
+    check('rear card unplugged: helper stops, sound stays in front', until(lambda: not status().get('easy') and not helpers()
+          and status().get('device') == 'laptop_speaker', 10), (status(), helpers()))
+    front = record('laptop_speaker', t); check('and at full volume again', abs(peak_db(front, 1000) + 26) < .5, peak_db(front, 1000))
+    rear = card('rear_speaker', **{'device.description': 'Rear'})
+    check('rear card back: it resumes, the front stays in front', until(lambda: status().get('easy') and status().get('device') == 'laptop_speaker'
+          and links().get('linhimic.rear.output') == {'rear_speaker'}, 15), (status().get('easy'), status().get('device'), links().get('linhimic.rear.output')))
+    sp.run(['pkill', '-KILL', '-f', 'pipewire -c .*linhimic-rear'])
+    check('a killed helper comes back', until(lambda: len(helpers()) == 1 and links().get('linhimic.rear.output') == {'rear_speaker'}, 15), helpers())
+
+    for name, why in (('laptop_speaker', 'the first device'), ('linhimic', 'our own device')):
+        m = json.load(open(STATE)); m['easy_surround']['rear'] = name; json.dump(m, open(STATE, 'w'))
+        os.kill(status()['pid'], signal.SIGUSR1)
+        check(f'rear = {why}: nothing is started', until(lambda: not helpers() and not status().get('easy'), 8), helpers())
+    L('easy', 'off')
+
+    L('share', 'rear_speaker')
+    check('sharing starts its helper', until(lambda: status().get('sharing') and links().get('linhimic.share.output') == {'rear_speaker'}, 15),
+          (helpers(), links().get('linhimic.share.output')))
+    check('it listens to the first device', links().get('linhimic.share.input') == {'laptop_speaker'}, links().get('linhimic.share.input'))
+    time.sleep(1); L('bass', 8); time.sleep(.6)
+    one, two = record2('laptop_speaker', 'rear_speaker', tone(125))
+    check('both devices play the processed sound', abs(peak_db(one, 125) + 18) < .6 and abs(peak_db(two, 125) + 18) < .6, (peak_db(one, 125), peak_db(two, 125)))
+    L('bass', 'off')
+    sh('pactl', 'set-default-sink', 'rear_speaker')
+    check('second device chosen as first: no loop, sharing stops', until(lambda: status().get('device') == 'rear_speaker' and not helpers()), (status().get('device'), helpers()))
+    sh('pactl', 'set-default-sink', 'laptop_speaker'); until(lambda: status().get('device') == 'laptop_speaker' and len(helpers()) == 1)
+    sh('pactl', 'unload-module', rear)
+    check('second card unplugged: sharing waits', until(lambda: not helpers() and not status().get('sharing')), helpers())
+    rear = card('rear_speaker', **{'device.description': 'Rear'})
+    check('and resumes when it is back', until(lambda: status().get('sharing') and status().get('device') == 'laptop_speaker'
+          and links().get('linhimic.share.output') == {'rear_speaker'}, 15), (status().get('device'), links().get('linhimic.share.output')))
+    L('share', 'off'); check('sharing off stops the helper', until(lambda: not helpers()), helpers())
+    sh('pactl', 'unload-module', rear)
+
+def panel():
+    """The control panel's back end against the real sound server."""
+    sys.path.insert(0, '/usr/share/linhimic')
+    from gi.repository import GLib
+    from linhimic import backend
+    b = backend.Backend(start_engine=False)
+    def spin(cond, t=10):
+        end = time.time() + t; ctx = GLib.MainContext.default()
+        while time.time() < end and not cond():
+            if not ctx.iteration(False): time.sleep(.01)
+        return cond()
+    got = []
+    b.devices(got.append); spin(lambda: got)
+    check('panel: real outputs only', sorted(d['name'] for d in got[0]) == ['laptop_speaker', 'mic_feed'] and got[0][0]['description'] == 'Laptop', got)
+    def volume(which):
+        r = []; b.get_volume(which, lambda v, m: r.append((round(v, 2), m))); spin(lambda: r); return r[0]
+    b.set_volume('output', .4); b.set_mute('output', True); b._writer and b._writer.join(5)
+    check('panel: output volume and mute are our device', volume('output') == (.4, True) and '40%' in sh('pactl', 'get-sink-volume', 'linhimic'), volume('output'))
+    b.set_volume('output', 1); b.set_mute('output', False); b._writer and b._writer.join(5)
+    b.set_volume('laptop_speaker', .7); b._writer and b._writer.join(5); check('panel: volume of a named device', volume('laptop_speaker') == (.7, False), volume('laptop_speaker'))
+    b.set_volume('laptop_speaker', 1); b.set_volume('input', .6); b._writer and b._writer.join(5)
+    check('panel: input is the real microphone while ours is off', volume('input') == (.6, False) and '60%' in sh('pactl', 'get-source-volume', 'fake_mic'), volume('input'))
+    b.set_volume('input', 1); b._writer and b._writer.join(5)
+    check('panel: the real microphone is named while ours is off', until(lambda: b.status()['mic_name'] and b.status()['mic'] is None), b.status())
+    check('panel: engine status', b.status()['device'] == 'laptop_speaker' and set(b.status()) == {'device', 'device_name', 'kind', 'mic', 'mic_name', 'correction', 'smart'}, b.status())
+
+    L('surround71', 'on'); until(lambda: '8ch' in sh('pactl', 'list', 'short', 'sinks')); time.sleep(1.5)
+    seen = []; b.start_tracker(seen.append); spin(lambda: len(seen) > 5)
+    x = np.zeros((8, FS * 3)); x[6] = tone(800, .2, 3)[0]
+    (x.T * 32767).astype('<i2').tofile('/tmp/side.raw')
+    p = sp.Popen(['paplay', '--raw', '--format=s16le', '--rate=48000', '--channels=8', '--channel-map=' + MAP, '/tmp/side.raw'])
+    seen.clear(); spin(lambda: p.poll() is not None)
+    angles = [tuple(a for a, _ in s) for s in seen if s]
+    check('tracker: a side channel is shown on that side, about 20 times a second', angles and set(angles) == {(-90,)} and len(seen) > 30, (len(seen), set(angles)))
+    ends = []; t0 = time.time(); seen.clear(); b.start_surround_try(lambda: ends.append(time.time() - t0)); spin(lambda: ends, 20)
+    found = [s[int(np.argmax([l for _, l in s]))][0] for s in seen if s]
+    check('surround try travels around', ends and 5 < ends[0] < 9 and {-90, 90} <= set(found) and set(found) & {-150, 150}, (ends, sorted(set(found))))
+    b.stop_tracker(); spin(lambda: False, 1); n = len(seen); spin(lambda: False, 1)
+    check('tracker stops', len(seen) == n and not sh('pgrep', '-f', 'linhimic.monitor', ok=False).strip())
+    L('surround71', 'off'); time.sleep(2)
+
+    for profile in ('Music', 'Gaming'):
+        b.change(lambda s: s.update(profile=profile)); b.flush(); time.sleep(1)
+        ends = []; t0 = time.time(); b.start_try(lambda: ends.append(time.time() - t0)); spin(lambda: ends, 20)
+        check(f'try plays the {profile} sample', ends and 2 < ends[0] < 6, ends)
+    ends = []; t0 = time.time(); b.start_try(lambda: ends.append(1)); spin(lambda: False, .7); b.stop_try(); spin(lambda: ends, 5)
+    check('try can be stopped', ends and time.time() - t0 < 2.5)
+    b.import_try_sound('/tmp/n.wav'); ends = []; t0 = time.time(); b.start_try(lambda: ends.append(time.time() - t0)); spin(lambda: ends, 20)
+    check('try plays the user\'s own sound', ends and 5 < ends[0] < 8, ends); b.remove_try_sound()
+
+    p = sp.Popen(['paplay', '-d', 'mic_feed', '/tmp/n.wav']); levels, ends = [], []; t0 = time.time()
+    b.start_mic_test(levels.append, lambda: ends.append(time.time() - t0)); spin(lambda: ends, 20); p.wait()
+    check('mic test: live level, then playback', ends and 7 < ends[0] < 11 and len(levels) > 60 and .2 < np.median(levels) < 1, (ends, len(levels), np.median(levels or [0])))
+    ends = []; b.start_mic_test(levels.append, lambda: ends.append(1)); spin(lambda: False, 1); b.stop_mic_test(); spin(lambda: ends, 5)
+    check('mic test can be stopped', ends)
+    b.start_try(lambda: None); b.start_tracker(lambda x: None); spin(lambda: False, 1); b.close()
+    left = sh('pgrep', '-af', 'pa(rec|play|cat) ', ok=False)
+    check('closing the panel leaves no thread or program behind', not left.strip() and threading.active_count() == 1, (left, threading.enumerate()))
 
 def main():
     ver = sh('pipewire', '--version').split()[-1]; print('PipeWire', ver, '|', sh('wireplumber', '--version').strip().splitlines()[-1])
@@ -95,17 +249,30 @@ def main():
     q = sp.run(['timeout', '5', 'parec', '-d', 'linhimic_mic', '--format=float32le', '--rate=48000', '--channels=1'], capture_output=True).stdout; p.wait()
     q = np.frombuffer(q[:len(q) // 4 * 4], '<f4')[-FS:]; nr = 20 * np.log10(q.std() / .02 + 1e-9)
     check('steady microphone noise is removed', len(q) == FS and 1e-7 < q.std() and nr < -12, f'{nr:.1f} dB')
-    m = json.load(open(os.path.expanduser('~/.config/linhimic/state.json'))); m['mic']['echo'] = True
-    json.dump(m, open(os.path.expanduser('~/.config/linhimic/state.json'), 'w')); eng_pid = status()['pid']; os.kill(eng_pid, signal.SIGUSR1); time.sleep(4)
+    check('echo cancellation loads', until(lambda: 'linhimic_echo' in sh('pactl', 'list', 'short', 'sources'), 8))
+    m = json.load(open(STATE)); m['mic_profiles']['Chat']['echo'] = False
+    json.dump(m, open(STATE, 'w')); eng_pid = status()['pid']; os.kill(eng_pid, signal.SIGUSR1); time.sleep(4)
     src = [s['name'] for s in js('list', 'sources')]
-    check('echo cancellation loads', 'linhimic_echo' in src and 'linhimic_mic' in src and default() == 'linhimic', src)
+    check('echo cancellation can be switched off', 'linhimic_echo' not in src and 'linhimic_mic' in src and default() == 'linhimic', src)
     L('mic', 'off'); check('turning the mic off restores the real one', until(lambda: js('info')['default_source_name'] == 'fake_mic', 12), js('info')['default_source_name'])
+
+    second_devices(); panel()
 
     kids = sh('pgrep', '-P', str(status()['pid']), '-x', 'pipewire').split(); [os.kill(int(k), signal.SIGKILL) for k in kids]
     check('recovers when the audio graph is killed', until(lambda: default() == 'linhimic' and sh('pgrep', '-P', str(status()['pid']), '-x', 'pipewire', ok=False).split() not in ([], kids), 15))
     r = sp.run(['linhimic', 'engine'], capture_output=True, text=True, timeout=10); check('a second engine refuses to start', 'already running' in r.stderr)
     print(sh('linhimic', 'status')); print(sh('linhimic', 'doctor', ok=False))
+    extra = card('rear_speaker'); L('share', 'rear_speaker'); until(lambda: len(helpers()) == 1, 15)
+    eng.kill(); eng.wait(10)
+    check('a killed engine takes its programs with it', until(lambda: not sh('pgrep', '-af', 'pipewire -c .*linhimic', ok=False).strip()), helpers())
+    sh('pactl', 'set-default-sink', 'laptop_speaker')
+    eng = sp.Popen(['linhimic', 'engine'], stderr=log, stdout=log)
+    check('and starts again', until(lambda: len(helpers()) == 1 and status().get('device') == 'laptop_speaker', 20), status())
     eng.terminate(); eng.wait(10)
+    def left():
+        return (sh('pgrep', '-af', 'pipewire -c .*linhimic|pa(rec|play|cat) |pactl subscribe', ok=False).strip(),
+                [s['name'] for s in js('list', 'sinks') + js('list', 'sources') if s['name'].startswith('linhimic')])
+    check('stopping leaves no program or device behind', until(lambda: left() == ('', [])), left())
     check('stopping gives the output back to the card', until(lambda: default() == 'laptop_speaker') and not any(s['name'] == 'linhimic' for s in js('list', 'sinks')), default())
     print(open('/tmp/engine.log').read()[-1500:]); print(f'{fails} failure(s)'); sys.exit(bool(fails))
 main()

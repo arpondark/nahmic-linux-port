@@ -9,10 +9,11 @@
  *   -> smart loudness -> bass -> treble -> 10-band EQ
  *   -> speaker correction (FIR) -> bass limiter -> look-ahead limiter
  *
- * The library exports three LADSPA plugins:
+ * The library exports four LADSPA plugins:
  *   linhimic_stereo  2 in, 2 out
  *   linhimic_71      8 in (FL FR FC LFE RL RR SL SR), 2 out
  *   linhimic_mic     1 in, 1 out
+ *   linhimic_rear    8 in, 2 out: what Easy Surround plays behind you
  *
  * SPDX-License-Identifier: MIT
  */
@@ -223,7 +224,7 @@ static void fft_run(const Fft *f, float *re, float *im, int inverse)
 
 #define CONV_B 256
 #define CONV_N (2 * CONV_B)
-#define CONV_MAX_TAPS 16384
+#define CONV_MAX_TAPS 65536 /* over a second at 48 kHz */
 
 typedef struct {
     int parts, pos, head;             /* parts = FFT partitions after the direct one */
@@ -448,40 +449,57 @@ typedef struct { float b[DLY]; int w; } Delay;
 static inline void dly_put(Delay *d, double x) { d->w = (d->w + 1) & (DLY - 1); d->b[d->w] = (float)x; }
 static inline double dly_get(const Delay *d, int n) { return d->b[(d->w - n) & (DLY - 1)]; }
 
-/* One virtual speaker: a spherical head model gives each ear its own arrival
- * time and shadowing (Brown & Duda 1998), and a shelf darkens rear sources. */
-typedef struct {
-    Delay d;
-    int itd[2];
-    double b0[2], b1[2], a1[2], z[2];
-    Coef tone; BqState ts;
-    double gain;
-} Speaker;
+/* The five surround types: our spherical head model with another head size,
+ * other places for the virtual speakers and another level around you. Type 1
+ * is the standard one. Angles are degrees from straight ahead. */
+typedef struct { double radius, front, side, rear, side_db, rear_db, around; } Head;
+static const Head HEADS[5] = {
+    { 0.0875, 30,  90, 150, -1.0, -5.0, 1.00 },    /* standard */
+    { 0.0875, 55, 100, 135, -1.0, -4.0, 1.25 },    /* wide */
+    { 0.0700, 18,  70, 165,  0.0, -2.0, 0.75 },    /* close and focused */
+    { 0.1100, 42, 115, 125, -3.0, -9.0, 1.40 },    /* large room */
+    { 0.0950, 75,  90, 155,  0.0, -2.0, 1.10 },    /* extra wide front */
+};
 
-static void spk_init(Speaker *s, double fs, double az_deg, double rear_db, double gain)
+/* One virtual speaker: a spherical head model gives each ear its own arrival
+ * time and shadowing (Brown & Duda 1998), and a shelf darkens rear sources.
+ * Two sets of filters read the same delay line, so that a change of type can
+ * fade from one to the other. */
+typedef struct { int itd; double b0, b1, a1, z, gain; Coef tone; BqState ts; } Ear;
+typedef struct { Delay d; Ear ear[2][2]; } Speaker;
+
+static void spk_set(Speaker *s, int slot, double fs, double radius, double az_deg, double tone_db, double gain)
 {
-    const double a = 0.0875, c = 343.0, beta = 2.0 * c / a, K = 2.0 * fs;
+    const double a = radius, c = 343.0, beta = 2.0 * c / a, K = 2.0 * fs;
     for (int e = 0; e < 2; e++) {                   /* az > 0 is right; e: 0 left, 1 right */
+        Ear *x = &s->ear[slot][e];
         double inc = fabs(az_deg - (e ? 90.0 : -90.0));
         if (inc > 180.0) inc = 360.0 - inc;
         double th = inc * M_PI / 180.0;
         double t = th < M_PI / 2 ? -a / c * cos(th) : a / c * (th - M_PI / 2);
         double al = 1.05 + 0.95 * cos(inc / 150.0 * M_PI);
-        s->itd[e] = (int)lrint((t + a / c) * fs);
-        s->b0[e] = (al * K + beta) / (K + beta);
-        s->b1[e] = (beta - al * K) / (K + beta);
-        s->a1[e] = (beta - K) / (K + beta);
+        x->itd = (int)lrint((t + a / c) * fs);
+        x->b0 = (al * K + beta) / (K + beta);
+        x->b1 = (beta - al * K) / (K + beta);
+        x->a1 = (beta - K) / (K + beta);
+        x->z = 0; x->ts.z1 = x->ts.z2 = 0;
+        x->tone = highshelf(fs, 5000.0, tone_db);
+        x->gain = gain;
     }
-    s->tone = highshelf(fs, 5000.0, rear_db);
-    s->gain = gain;
 }
-static inline void spk_run(Speaker *s, double x, double *l, double *r)
+static inline double ear_run(const Delay *d, Ear *x)
 {
-    dly_put(&s->d, bq(&s->tone, &s->ts, x) * s->gain);
+    double v = dly_get(d, x->itd), y = x->b0 * v + x->z;
+    x->z = x->b1 * v - x->a1 * y;
+    return bq(&x->tone, &x->ts, y) * x->gain;
+}
+/* fade: 0 plays slot only, towards 1 the other slot takes over */
+static inline void spk_run(Speaker *s, double x, double *l, double *r, int slot, double fade)
+{
+    dly_put(&s->d, x * 0.72);
     for (int e = 0; e < 2; e++) {
-        double v = dly_get(&s->d, s->itd[e]);
-        double y = s->b0[e] * v + s->z[e];
-        s->z[e] = s->b1[e] * v - s->a1[e] * y;
+        double y = ear_run(&s->d, &s->ear[slot][e]);
+        if (fade > 0) y += (ear_run(&s->d, &s->ear[!slot][e]) - y) * fade;
         if (e) *r += y; else *l += y;
     }
 }
@@ -491,6 +509,8 @@ enum { SP_FL, SP_FR, SP_SL, SP_SR, SP_RL, SP_RR, SP_N };
 typedef struct {
     Lr4 split; Lr4State ss[8];
     Speaker sp[SP_N];
+    double fs, fade;                        /* crossfade between surround types */
+    int type, slot, fading;
     double pll, prr, plr, kc, ka, cov;     /* centre / ambience extraction */
     Delay amb[2];
     int ad[4];
@@ -500,14 +520,27 @@ typedef struct {
     double xl[8], xr[8]; int xw, xd; double xhl, xhr, xll, xlr, xh, xlc;
 } Spatial;
 
+static void spatial_type(Spatial *s, int type, int jump)
+{
+    if (s->fading || (type == s->type && !jump)) return;   /* a later change waits for this fade */
+    int slot = jump ? s->slot : !s->slot;
+    const Head *h = &HEADS[type];
+    for (int i = 0; i < SP_N; i++) {
+        double az = i < SP_SL ? h->front : i < SP_RL ? h->side : h->rear;
+        spk_set(&s->sp[i], slot, s->fs, h->radius, i & 1 ? az : -az,
+                i < SP_SL ? 0.0 : i < SP_RL ? h->side_db : h->rear_db, i < SP_SL ? 1.0 : h->around);
+    }
+    s->type = type;
+    if (!jump) { s->fading = 1; s->fade = 0; }
+}
+
 static void spatial_init(Spatial *s, double fs)
 {
     static const double fms[4] = { 23.1, 29.3, 34.7, 41.9 };
     static const double ams[4] = { 11.0, 13.7, 19.0, 23.3 };
     lr4_init(&s->split, fs, 177.0);                 /* LowFreqExtractFreqHz */
-    spk_init(&s->sp[SP_FL], fs, -30, 0, 0.72); spk_init(&s->sp[SP_FR], fs, 30, 0, 0.72);
-    spk_init(&s->sp[SP_SL], fs, -90, -1.0, 0.72); spk_init(&s->sp[SP_SR], fs, 90, -1.0, 0.72);
-    spk_init(&s->sp[SP_RL], fs, -150, -5.0, 0.72); spk_init(&s->sp[SP_RR], fs, 150, -5.0, 0.72);
+    s->fs = fs;
+    spatial_type(s, 0, 1);
     s->cov = 1.0 - exp(-1.0 / (0.05 * fs));         /* Ambient/CenterExtractSmoothSec */
     for (int i = 0; i < 4; i++) {
         s->ad[i] = (int)clampd(ams[i] * 1e-3 * fs, 1, DLY - 1);
@@ -552,9 +585,12 @@ static inline void spatial_run(Spatial *s, const double *in, int nin, const Spat
 
     /* loudspeakers: surround channels only, front stays untouched */
     double hl = 0, hr = 0, sul = 0, sur = 0;
-    spk_run(&s->sp[SP_SL], sl, &sul, &sur); spk_run(&s->sp[SP_SR], sr, &sul, &sur);
-    spk_run(&s->sp[SP_RL], rl, &sul, &sur); spk_run(&s->sp[SP_RR], rr, &sul, &sur);
-    spk_run(&s->sp[SP_FL], fl, &hl, &hr); spk_run(&s->sp[SP_FR], fr, &hl, &hr);
+    int k = s->slot;
+    double f = s->fading ? s->fade : 0.0;
+    spk_run(&s->sp[SP_SL], sl, &sul, &sur, k, f); spk_run(&s->sp[SP_SR], sr, &sul, &sur, k, f);
+    spk_run(&s->sp[SP_RL], rl, &sul, &sur, k, f); spk_run(&s->sp[SP_RR], rr, &sul, &sur, k, f);
+    spk_run(&s->sp[SP_FL], fl, &hl, &hr, k, f); spk_run(&s->sp[SP_FR], fr, &hl, &hr, k, f);
+    if (s->fading && (s->fade += 1.0 / (0.05 * s->fs)) >= 1.0) { s->slot = !k; s->fading = 0; }
     hl += sul + fc; hr += sur + fc;
 
     int xr = (s->xw - s->xd) & 7;
@@ -597,7 +633,7 @@ enum {
     C_POWER, C_INGAIN, C_EQ_ON, C_EQ0, C_EQ_LAST = C_EQ0 + EQ_BANDS - 1,
     C_BASS_ON, C_BASS_DB, C_BASS_HZ, C_TREBLE_ON, C_TREBLE_DB, C_VOICE_ON, C_VOICE_DB,
     C_LOUD_ON, C_LOUD_LEVEL, C_SURR_ON, C_SURR_PHONES, C_SURR_AMOUNT, C_UPMIX,
-    C_REVERB_ON, C_REVERB_DB, C_CORR_ON, C_BOOST_DB, C_COUNT
+    C_REVERB_ON, C_REVERB_DB, C_CORR_ON, C_BOOST_DB, C_SURR_TYPE, C_NIGHT, C_REAR_OUT, C_FRONT_DB, C_COUNT
 };
 
 typedef struct { const char *name; float def, min, max; char kind; } Ctl; /* kind: t toggle, f float */
@@ -627,6 +663,10 @@ static const Ctl CTL[C_COUNT] = {
     [C_REVERB_DB] = { "Reverb Gain", 0, -36, 12, 'f' },
     [C_CORR_ON] = { "Correction On", 0, 0, 1, 't' },
     [C_BOOST_DB] = { "Volume Boost", 0, 0, 6, 'f' },
+    [C_SURR_TYPE] = { "Surround Type", 1, 1, 5, 'f' },
+    [C_NIGHT] = { "Night On", 0, 0, 1, 't' },
+    [C_REAR_OUT] = { "Rear Out", 0, 0, 1, 't' },     /* rear channels are played elsewhere */
+    [C_FRONT_DB] = { "Front Gain", 0, -12, 0, 'f' },
 };
 static const double EQ_HZ[EQ_BANDS] = { 31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
 
@@ -640,6 +680,9 @@ static const double EQ_HZ[EQ_BANDS] = { 31.25, 62.5, 125, 250, 500, 1000, 2000, 
 #define LOUD_REF -12.0
 #define LOUD_RATE 0.5
 #define CEILING 0.9661 /* -0.3 dBFS */
+#define NIGHT_REF -24.0
+#define NIGHT_RATE 0.75
+#define NIGHT_CEILING 0.355 /* -9 dBFS: even a sudden bang stays low */
 
 typedef struct {
     double fs; int nin;
@@ -758,7 +801,7 @@ static void render_params(Render *p, int n)
     if (!t[C_BASS_ON]) t[C_BASS_DB] = 0;
     if (!t[C_TREBLE_ON]) t[C_TREBLE_DB] = 0;
     if (!t[C_VOICE_ON]) t[C_VOICE_DB] = 0;
-    if (!t[C_LOUD_ON]) t[C_LOUD_LEVEL] = 0;
+    if (!t[C_LOUD_ON]) t[C_LOUD_LEVEL] = t[C_NIGHT] = 0;
     if (!p->have_corr) t[C_CORR_ON] = 0;
     t[C_REVERB_DB] = t[C_REVERB_ON] ? 0.57 * db2lin(t[C_REVERB_DB]) * t[C_SURR_AMOUNT] : 0;
     /* feed surround silently for 60 ms first, so its delays hold current audio */
@@ -770,6 +813,7 @@ static void render_params(Render *p, int n)
     }
     if (changed) { memcpy(p->eq_want, want, sizeof want); eq_solve(p->fs, want, p->eq_solved); }
 
+    spatial_type(p->sp, (int)lrint(t[C_SURR_TYPE]) - 1, first);
     double k = first ? 1.0 : p->smooth;
     for (int i = 0; i < C_COUNT; i++) {
         p->v[i] += (t[i] - p->v[i]) * k;
@@ -797,11 +841,14 @@ static void render_params(Render *p, int n)
 /* Loudness levelling curve in dB: quiet passages rise, loud ones come down,
  * the reference level is unchanged. Near silence it does nothing, so that
  * background hiss is not pulled up. */
-static double loud_curve(double level_db, double amount)
+static double loud_curve(double level_db, double amount, double night)
 {
-    double g = LOUD_RATE * (LOUD_REF - (level_db < LOUD_THR ? LOUD_THR : level_db));
+    double held = level_db < LOUD_THR ? LOUD_THR : level_db;
+    double g = LOUD_RATE * (LOUD_REF - held) * amount;
+    /* night: a lower reference and a steeper curve, whatever the slider says */
+    g += (NIGHT_RATE * (NIGHT_REF - held) - g) * night;
     if (level_db < -60.0) g *= clampd((level_db + 80.0) / 20.0, 0.0, 1.0);
-    return g * amount;
+    return g;
 }
 
 static void render_run(LADSPA_Handle h, unsigned long count)
@@ -812,17 +859,20 @@ static void render_run(LADSPA_Handle h, unsigned long count)
     for (unsigned long at = 0; at < count; at += SUB) {
         int n = count - at < SUB ? (int)(count - at) : SUB;
         double surr = p->v[C_SURR_ON], corr = p->v[C_CORR_ON], pre = db2lin(p->v[C_INGAIN]), post = db2lin(p->v[C_BOOST_DB]);
+        double rear = p->v[C_REAR_OUT], front = db2lin(p->v[C_FRONT_DB]);
         int cold = !p->started;
         render_params(p, n);
         const double *v = p->v;
-        if (cold) { surr = v[C_SURR_ON]; corr = v[C_CORR_ON]; pre = db2lin(v[C_INGAIN]); post = db2lin(v[C_BOOST_DB]); }
+        if (cold) { surr = v[C_SURR_ON]; corr = v[C_CORR_ON]; pre = db2lin(v[C_INGAIN]); post = db2lin(v[C_BOOST_DB]); rear = v[C_REAR_OUT]; front = db2lin(v[C_FRONT_DB]); }
+        double drear = (v[C_REAR_OUT] - rear) / n, dfront = (db2lin(v[C_FRONT_DB]) - front) / n;
+        double ceil_ = CEILING + (NIGHT_CEILING - CEILING) * v[C_NIGHT];
         /* ramp across the block; a step here would be heard as a click */
         double dsurr = (v[C_SURR_ON] - surr) / n, dcorr = (v[C_CORR_ON] - corr) / n;
         double dpre = (db2lin(v[C_INGAIN]) - pre) / n, dpost = (db2lin(v[C_BOOST_DB]) - post) / n;
         SpatialPar sp = { v[C_UPMIX], v[C_SURR_AMOUNT], v[C_REVERB_DB], v[C_SURR_PHONES] };
         int need_spat = surr > 0 || v[C_SURR_ON] > 0 || p->warm > 0, need_corr = p->have_corr;
         double lg[2];
-        for (int b = 0; b < 2; b++) lg[b] = db2lin(loud_curve(10.0 * log10(p->lenv[b] + 1e-12), v[C_LOUD_LEVEL]));
+        for (int b = 0; b < 2; b++) lg[b] = db2lin(loud_curve(10.0 * log10(p->lenv[b] + 1e-12), v[C_LOUD_LEVEL], v[C_NIGHT]));
         double gstep[2] = { (lg[0] - p->lgain[0]) / SUB, (lg[1] - p->lgain[1]) / SUB };
         double bufl[SUB], bufr[SUB], dl[SUB], dr[SUB], peak = 0;
 
@@ -835,6 +885,8 @@ static void render_run(LADSPA_Handle h, unsigned long count)
                 float s = p->in[c][at + i];
                 x[c] = isfinite(s) ? s : 0.0;
             }
+            rear += drear;
+            for (int c = 4; c < p->nin; c++) x[c] *= 1.0 - rear;
             downmix(x, p->nin, &dl[i], &dr[i]);
             for (int c = 0; c < p->nin; c++) x[c] *= pre;
 
@@ -897,13 +949,14 @@ static void render_run(LADSPA_Handle h, unsigned long count)
         for (int i = 0; i < n; i++) {
             double g = g0 + (g1 - g0) * (i + 1) / n, l = bufl[i] * g, r = bufr[i] * g;
             int w = p->dw, o = (w + 1) % L->n;
-            lim_run(L, &l, &r, CEILING);
+            lim_run(L, &l, &r, ceil_);
+            front += dfront;
             p->dry[0][w] = (float)dl[i]; p->dry[1][w] = (float)dr[i];
             double a = p->dry[0][o], b = p->dry[1][o]; /* same delay as the limiter */
             p->dw = o;
             p->wet += (ctl_get(p, C_POWER) - p->wet) * wet_step;
-            p->out[0][at + i] = (float)(a + (l - a) * p->wet);
-            p->out[1][at + i] = (float)(b + (r - b) * p->wet);
+            p->out[0][at + i] = (float)((a + (l - a) * p->wet) * front);
+            p->out[1][at + i] = (float)((b + (r - b) * p->wet) * front);
         }
     }
     fp_leave(fp);
@@ -1062,6 +1115,73 @@ static void mic_run(LADSPA_Handle h, unsigned long count)
 }
 
 /* ------------------------------------------------------------------ */
+/* Rear speaker plugin (Easy Surround)                                */
+/* ------------------------------------------------------------------ */
+
+/* Plays the rear and side channels, or a copy of the front ones for stereo
+ * material, after a delay the user can set to line the two devices up. */
+enum { R_COPY, R_DELAY, R_COUNT };
+static const Ctl RCTL[R_COUNT] = {
+    [R_COPY] = { "Copy Front", 1, 0, 1, 't' },
+    [R_DELAY] = { "Delay", 0, 0, 300, 'f' },          /* milliseconds */
+};
+
+typedef struct {
+    double fs; const float *in[8]; float *out[2]; const float *ctl[R_COUNT];
+    float *buf[2]; int size, w, started;
+    int from, to; double fade, copy;                  /* delay in samples, crossfaded */
+} Rear;
+
+static void rear_cleanup(LADSPA_Handle h) { Rear *p = h; free(p->buf[0]); free(p->buf[1]); free(p); }
+static LADSPA_Handle rear_new(const LADSPA_Descriptor *d, unsigned long rate)
+{
+    (void)d;
+    Rear *p = calloc(1, sizeof *p);
+    if (!p) return NULL;
+    p->fs = rate; p->size = 1;
+    while (p->size <= (int)(0.3 * rate) + 1) p->size <<= 1;
+    for (int c = 0; c < 2; c++) if (!(p->buf[c] = calloc(p->size, sizeof(float)))) { rear_cleanup(p); return NULL; }
+    return p;
+}
+static void rear_connect(LADSPA_Handle h, unsigned long port, LADSPA_Data *d)
+{
+    Rear *p = h;
+    if (port < 8) p->in[port] = d;
+    else if (port < 10) p->out[port - 8] = d;
+    else if (port < 10 + R_COUNT) p->ctl[port - 10] = d;
+}
+static double rctl(const Rear *p, int i)
+{
+    float v = p->ctl[i] ? *p->ctl[i] : RCTL[i].def;
+    if (!isfinite(v)) v = RCTL[i].def;
+    return clampd(v, RCTL[i].min, RCTL[i].max);
+}
+static void rear_activate(LADSPA_Handle h) { Rear *p = h; p->started = 0; }
+static void rear_run(LADSPA_Handle h, unsigned long count)
+{
+    Rear *p = h;
+    unsigned long fp = fp_enter();
+    int mask = p->size - 1, want = (int)lrint(rctl(p, R_DELAY) * 0.001 * p->fs);
+    double copy = rctl(p, R_COPY) >= 0.5, k = 1.0 - exp(-1.0 / (0.01 * p->fs));
+    if (!p->started) { p->from = p->to = want; p->copy = copy; p->fade = 1; p->started = 1; }
+    for (unsigned long i = 0; i < count; i++) {
+        double x[8];
+        for (int c = 0; c < 8; c++) { float s = p->in[c][i]; x[c] = isfinite(s) ? s : 0.0; }
+        if (p->fade >= 1 && want != p->to) { p->from = p->to; p->to = want; p->fade = 0; }
+        if (p->fade < 1) p->fade = fmin(1.0, p->fade + 1.0 / (0.03 * p->fs));
+        p->copy += (copy - p->copy) * k;
+        p->w = (p->w + 1) & mask;
+        for (int c = 0; c < 2; c++) {
+            double back = x[4 + c] + x[6 + c];
+            p->buf[c][p->w] = (float)clampd(back + (x[c] - back) * p->copy, -1.0, 1.0);
+            double a = p->buf[c][(p->w - p->from) & mask], b = p->buf[c][(p->w - p->to) & mask];
+            p->out[c][i] = (float)(a + (b - a) * p->fade);
+        }
+    }
+    fp_leave(fp);
+}
+
+/* ------------------------------------------------------------------ */
 /* LADSPA descriptors                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -1071,7 +1191,7 @@ typedef struct {
     LADSPA_PortDescriptor pd[MAXP]; const char *pn[MAXP]; LADSPA_PortRangeHint ph[MAXP];
 } Desc;
 
-static Desc D[3];
+static Desc D[4];
 static const char *IN8[8] = { "In FL", "In FR", "In FC", "In LFE", "In RL", "In RR", "In SL", "In SR" };
 
 static LADSPA_PortRangeHintDescriptor hint_default(const Ctl *c)
@@ -1096,9 +1216,10 @@ __attribute__((constructor)) static void build(void)
 {
     const int AI = LADSPA_PORT_AUDIO | LADSPA_PORT_INPUT, AO = LADSPA_PORT_AUDIO | LADSPA_PORT_OUTPUT;
     const int CI = LADSPA_PORT_CONTROL | LADSPA_PORT_INPUT;
-    static const char *label[3] = { "linhimic_stereo", "linhimic_71", "linhimic_mic" };
-    static const char *title[3] = { "Linhimic Enhancer (stereo)", "Linhimic Enhancer (7.1 to stereo)", "Linhimic Microphone" };
-    for (int k = 0; k < 3; k++) {
+    static const char *label[4] = { "linhimic_stereo", "linhimic_71", "linhimic_mic", "linhimic_rear" };
+    static const char *title[4] = { "Linhimic Enhancer (stereo)", "Linhimic Enhancer (7.1 to stereo)", "Linhimic Microphone",
+                                    "Linhimic Rear Speakers" };
+    for (int k = 0; k < 4; k++) {
         Desc *x = &D[k];
         x->d.UniqueID = 0x4C48u + (unsigned)k;
         x->d.Label = label[k]; x->d.Name = title[k]; x->d.Maker = "Linhimic"; x->d.Copyright = "MIT";
@@ -1111,6 +1232,12 @@ __attribute__((constructor)) static void build(void)
             x->d.instantiate = k ? render8_new : render2_new;
             x->d.connect_port = render_connect; x->d.activate = render_activate;
             x->d.run = render_run; x->d.cleanup = render_cleanup;
+        } else if (k == 3) {
+            for (int i = 0; i < 8; i++) add_port(x, AI, IN8[i], NULL);
+            add_port(x, AO, "Out L", NULL); add_port(x, AO, "Out R", NULL);
+            for (int i = 0; i < R_COUNT; i++) add_port(x, CI, RCTL[i].name, &RCTL[i]);
+            x->d.instantiate = rear_new; x->d.connect_port = rear_connect; x->d.activate = rear_activate;
+            x->d.run = rear_run; x->d.cleanup = rear_cleanup;
         } else {
             add_port(x, AI, "In", NULL); add_port(x, AO, "Out", NULL);
             for (int i = 0; i < M_COUNT; i++) add_port(x, CI, MCTL[i].name, &MCTL[i]);
@@ -1122,5 +1249,5 @@ __attribute__((constructor)) static void build(void)
 
 __attribute__((visibility("default"))) const LADSPA_Descriptor *ladspa_descriptor(unsigned long i)
 {
-    return i < 3 ? &D[i].d : NULL;
+    return i < 4 ? &D[i].d : NULL;
 }

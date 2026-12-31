@@ -1,0 +1,723 @@
+/* Linhimic GTK 4 Theme — Dark (default) and Light (.light) */
+
+window.lh-window,
+window.lh-window.csd,
+window.lh-window.background {
+    background-color: #132031;
+    color: #ffffff;
+    font-family: "Segoe UI", "Noto Sans", "Open Sans", "Cantarell", sans-serif;
+    font-size: 14px;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin: 0;
+}
+
+/* the shadow is also the area GTK uses for resizing by the edges */
+window.lh-window.csd:not(.maximized):not(.fullscreen):not(.tiled) {
+    box-shadow: 0 2px 10px 3px rgba(0, 0, 0, 0.5);
+}
+
+window.lh-window .titlebar,
+window.lh-window windowhandle {
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+}
+
+window.lh-window.solid-csd {
+    padding: 0;
+}
+
+window.lh-window.light {
+    background-color: #f3f6f9;
+    color: #182430;
+}
+
+/* Custom 32px Flat Window Titlebar */
+.lh-titlebar {
+    min-height: 32px;
+    background-color: #0d1724;
+    background-image: none;
+    color: #d6dde6;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.lh-window.light .lh-titlebar {
+    background-color: #e4eaf0;
+    color: #182430;
+}
+
+.lh-title-text {
+    font-size: 12px;
+    font-weight: 400;
+    margin-left: 12px;
+    color: #d6dde6;
+}
+
+.lh-window.light .lh-title-text {
+    color: #182430;
+}
+
+.lh-chrome-btn {
+    min-width: 46px;
+    min-height: 32px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+.lh-chrome-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.lh-window.light .lh-chrome-btn:hover {
+    background-color: rgba(0, 0, 0, 0.07);
+}
+
+.lh-chrome-btn.close:hover {
+    background-color: #c42b1c;
+}
+
+.lh-chrome-btn:focus-visible {
+    outline: 1px solid #00e2ff;
+    outline-offset: -2px;
+}
+
+/* Left Navigation Sidebar */
+.lh-sidebar {
+    background-color: #0d1724;
+}
+
+.lh-window.light .lh-sidebar {
+    background-color: #e7edf3;
+    border-right: 1px solid #d2dce5;
+}
+
+.lh-toggle-nav {
+    min-width: 50px;
+    min-height: 50px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+.lh-toggle-nav:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.lh-window.light .lh-toggle-nav:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+.lh-nav-item {
+    min-height: 40px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: #868b92;
+    font-size: 15px;
+}
+
+.lh-window.light .lh-nav-item {
+    color: #556270;
+}
+
+.lh-nav-item:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+    color: #d6dde6;
+}
+
+.lh-window.light .lh-nav-item:hover {
+    background-color: rgba(0, 0, 0, 0.04);
+    color: #182430;
+}
+
+.lh-nav-item.active {
+    color: #ffffff;
+    font-weight: 400;
+}
+
+.lh-window.light .lh-nav-item.active {
+    color: #0c1722;
+}
+
+.lh-nav-bar {
+    min-width: 4px;
+    min-height: 24px;
+    background: transparent;
+}
+
+.lh-nav-item.active .lh-nav-bar {
+    background-color: #00e2ff;
+}
+
+.lh-window.light .lh-nav-item.active .lh-nav-bar {
+    background-color: #008ca3;
+}
+
+.lh-nav-item:focus-visible,
+.lh-toggle-nav:focus-visible,
+.lh-btn-outline:focus-visible,
+.lh-btn-flat:focus-visible,
+.lh-profile-tab:focus-visible,
+.lh-type-card:focus-visible,
+.lh-link:focus-visible,
+button:focus-visible,
+dropdown:focus-visible {
+    outline: 1px solid #00e2ff;
+    outline-offset: -2px;
+}
+
+/* Volume Column (exactly 95px) */
+.lh-volume-col {
+    min-width: 95px;
+    background-color: #132031;
+    border-right: 1px solid #0d1724;
+    padding: 12px 4px 16px 4px;
+}
+
+.lh-window.light .lh-volume-col {
+    background-color: #f3f6f9;
+    border-right: 1px solid #d5dfe8;
+}
+
+.lh-device-name {
+    font-size: 13px;
+    color: #cfd6de;
+}
+
+.lh-window.light .lh-device-name {
+    color: #2f3d4b;
+}
+
+.lh-mute-btn {
+    padding: 4px 6px;
+    border: none;
+    border-radius: 4px;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: #899098;
+    font-size: 13px;
+}
+
+.lh-mute-btn:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.lh-mute-btn.muted {
+    color: #00e2ff;
+}
+
+.lh-window.light .lh-mute-btn.muted {
+    color: #008ca3;
+}
+
+/* Headings (Narrow Squared Uppercase) */
+.lh-heading {
+    font-family: "Saira ExtraCondensed", "Barlow Condensed", "DejaVu Sans Condensed", sans-serif;
+    font-weight: 400;
+    font-size: 31px;
+    line-height: 34px;
+    letter-spacing: 0.13em;
+    color: #ffffff;
+}
+
+.lh-tile-heading {
+    font-family: "Saira ExtraCondensed", "Barlow Condensed", "DejaVu Sans Condensed", sans-serif;
+    font-weight: 400;
+    font-size: 24px;
+    line-height: 26px;
+    letter-spacing: 0.10em;
+    color: #ffffff;
+}
+
+.lh-big-db {
+    font-family: "Saira ExtraCondensed", "Barlow Condensed", "DejaVu Sans Condensed", sans-serif;
+    font-weight: 300;
+    font-size: 62px;
+    line-height: 0.90;
+    font-feature-settings: "tnum";
+    color: #ffffff;
+}
+
+.lh-db-unit {
+    font-family: "Saira ExtraCondensed", "Barlow Condensed", "DejaVu Sans Condensed", sans-serif;
+    font-weight: 400;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    color: #d6dde6;
+}
+
+.lh-window.light .lh-heading,
+.lh-window.light .lh-tile-heading,
+.lh-window.light .lh-big-db,
+.lh-window.light .lh-db-unit {
+    color: #182430;
+}
+
+/* Text Hierarchy */
+.lh-muted {
+    color: #899098;
+    font-size: 14px;
+}
+
+.lh-window.light .lh-muted {
+    color: #556372;
+}
+
+.lh-dimmed {
+    opacity: 0.42;
+}
+
+.lh-small {
+    font-size: 13px;
+    color: #9ba5b0;
+}
+
+.lh-window.light .lh-small {
+    color: #4f5d6b;
+}
+
+.lh-link {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 2px 4px;
+    color: #ffffff;
+    font-size: 13px;
+}
+
+.lh-link label {
+    text-decoration: underline;
+}
+
+.lh-link:hover {
+    color: #00e2ff;
+}
+
+.lh-window.light .lh-link {
+    color: #006f82;
+}
+
+/* Profile Tabs: no boxes, soft vertical lightening, 4px underline, radial glow */
+.lh-tabs-row {
+    background-color: transparent;
+}
+
+.lh-profile-tab {
+    min-height: 67px;
+    padding: 6px 2px 6px 2px;
+    border: none;
+    border-radius: 0;
+    border-bottom: 4px solid #354c5a;
+    background-color: transparent;
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.0), rgba(255, 255, 255, 0.075));
+    box-shadow: none;
+    color: #ffffff;
+    font-size: 10px;
+    letter-spacing: 0.03em;
+}
+
+.lh-profile-tab:hover {
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0.11));
+}
+
+.lh-profile-tab.active {
+    background-image:
+        radial-gradient(ellipse 75% 88% at 50% 100%, rgba(0, 226, 255, 0.34), rgba(0, 226, 255, 0.08) 55%, rgba(255, 255, 255, 0.0) 80%),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.0), rgba(255, 255, 255, 0.08));
+    border-bottom: 4px solid #00e2ff;
+    color: #ffffff;
+}
+
+.lh-window.light .lh-profile-tab {
+    background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.0), rgba(0, 0, 0, 0.05));
+    border-bottom: 4px solid #c3cfd9;
+    color: #364554;
+}
+
+.lh-window.light .lh-profile-tab.active {
+    background-image:
+        radial-gradient(ellipse 75% 88% at 50% 100%, rgba(0, 140, 163, 0.22), rgba(0, 140, 163, 0.04) 65%, transparent),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.9));
+    border-bottom: 4px solid #008ca3;
+    color: #0c1722;
+}
+
+/* Action Strip & Dividers */
+.lh-divider-h {
+    min-height: 1px;
+    background-color: #0d1724;
+}
+
+.lh-divider-v {
+    min-width: 1px;
+    background-color: #0d1724;
+}
+
+.lh-tile-sep-r {
+    border-right: 1px solid #0d1724;
+}
+
+.lh-tile-sep-b {
+    border-bottom: 1px solid #0d1724;
+}
+
+.lh-window.light .lh-divider-h,
+.lh-window.light .lh-divider-v {
+    background-color: #d5dfe8;
+}
+
+.lh-window.light .lh-tile-sep-r {
+    border-right: 1px solid #d5dfe8;
+}
+
+.lh-window.light .lh-tile-sep-b {
+    border-bottom: 1px solid #d5dfe8;
+}
+
+/* Flat Icon Buttons (Equalizer, Reset) */
+.lh-btn-flat {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    padding: 6px 10px;
+    color: #aeb5bd;
+    font-size: 13px;
+}
+
+.lh-btn-flat:hover {
+    background-color: rgba(255, 255, 255, 0.05);
+    color: #ffffff;
+}
+
+.lh-window.light .lh-btn-flat {
+    color: #4f5d6b;
+}
+
+.lh-window.light .lh-btn-flat:hover {
+    background-color: rgba(0, 0, 0, 0.05);
+    color: #182430;
+}
+
+/* Outlined Buttons */
+.lh-btn-outline {
+    background-color: #132031;
+    background-image: none;
+    border: 1px solid #63707d;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 5px 14px;
+    color: #ffffff;
+    font-size: 13px;
+    letter-spacing: 0.05em;
+}
+
+.lh-btn-outline:hover {
+    border-color: #9aa7b4;
+    background-color: #1a2a3f;
+    background-image: none;
+}
+
+.lh-btn-outline:disabled {
+    background-color: #132031;
+    background-image: none;
+    border-color: #2f3b48;
+    color: #53606d;
+}
+
+.lh-btn-outline.active {
+    border-color: #00e2ff;
+    background-color: rgba(0, 226, 255, 0.14);
+    color: #ffffff;
+}
+
+.lh-info-pill {
+    background-color: #132031;
+    border: 1px solid #3f4f60;
+    padding: 6px 14px;
+    color: #c5cdd6;
+    font-size: 13px;
+}
+
+.lh-info-pill.select-style {
+    background-color: #0d3242;
+    border-color: #0b6075;
+    color: #d6dde6;
+}
+
+.lh-btn-outline.btn-select {
+    background-color: #132031;
+    border-color: #0b6075;
+    padding: 7px 16px;
+}
+
+.lh-btn-outline.btn-select:hover {
+    background-color: #10374a;
+    border-color: #00c8e2;
+}
+
+.lh-btn-outline.btn-apply {
+    border-color: #d0572e;
+    background-color: #132132;
+    padding: 7px 18px;
+}
+
+.lh-btn-outline.btn-apply:hover {
+    background-color: rgba(208, 87, 46, 0.18);
+}
+
+.lh-window.light .lh-btn-outline {
+    background-color: #ffffff;
+    border-color: #9aa6b2;
+    color: #182430;
+}
+
+.lh-window.light .lh-btn-outline:hover {
+    background-color: #ebf1f6;
+    border-color: #5d6b7a;
+}
+
+.lh-window.light .lh-btn-outline.active {
+    border-color: #008ca3;
+    background-color: rgba(0, 140, 163, 0.12);
+}
+
+.lh-window.light .lh-info-pill {
+    background-color: #ffffff;
+    border-color: #b4c0cc;
+    color: #2f3d4b;
+}
+
+.lh-window.light .lh-info-pill.select-style {
+    background-color: #e0f2f6;
+    border-color: #008ca3;
+    color: #0c1722;
+}
+
+.lh-window.light .lh-btn-outline.btn-apply {
+    background-color: #ffffff;
+    border-color: #d0572e;
+}
+
+/* Type Card in Surround Personalization */
+.lh-type-card {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    box-shadow: none;
+    padding: 4px;
+    color: #899098;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+}
+
+.lh-type-card:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.lh-type-card.active {
+    color: #ffffff;
+}
+
+.lh-type-label-big {
+    font-family: "Saira ExtraCondensed", "Barlow Condensed", "DejaVu Sans Condensed", sans-serif;
+    font-weight: 400;
+    font-size: 22px;
+    letter-spacing: 0.10em;
+    color: #ffffff;
+}
+
+.lh-window.light .lh-type-card {
+    color: #556372;
+}
+
+.lh-window.light .lh-type-card.active,
+.lh-window.light .lh-type-label-big {
+    color: #182430;
+}
+
+/* Sound Sharing */
+.lh-sharing-lower {
+    background-color: #0d1724;
+}
+
+.lh-window.light .lh-sharing-lower {
+    background-color: #e8eef4;
+}
+
+.lh-sharing-card {
+    background-color: #132031;
+    border: none;
+    padding: 18px 20px;
+}
+
+.lh-window.light .lh-sharing-card {
+    background-color: #ffffff;
+    border: 1px solid #d2dce5;
+}
+
+.lh-sharing-dd > button {
+    background-color: #132031;
+    border-color: #0d4a5e;
+}
+
+.lh-window.light .lh-sharing-dd > button {
+    background-color: #e0f2f6;
+    border-color: #008ca3;
+}
+
+/* Smart Profile Panel */
+.lh-smart-card {
+    background-color: #162537;
+    border: 1px solid #22384f;
+    padding: 24px 36px;
+}
+
+.lh-window.light .lh-smart-card {
+    background-color: #ffffff;
+    border: 1px solid #d2dce5;
+}
+
+.lh-smart-badge {
+    background-color: rgba(0, 226, 255, 0.12);
+    border: 1px solid #00c8e2;
+    padding: 8px 18px;
+    color: #ffffff;
+    font-size: 14px;
+}
+
+.lh-window.light .lh-smart-badge {
+    background-color: rgba(0, 140, 163, 0.10);
+    border-color: #008ca3;
+    color: #182430;
+}
+
+/* DropDown styling */
+dropdown > button {
+    background-color: #132031;
+    background-image: none;
+    border: 1px solid #5a6674;
+    border-radius: 0;
+    box-shadow: none;
+    color: #ffffff;
+    min-height: 28px;
+    padding: 2px 10px;
+    font-size: 13px;
+}
+
+dropdown > button:hover {
+    border-color: #8b949e;
+    background-color: #1a2a3f;
+    background-image: none;
+}
+
+.lh-window.light dropdown > button {
+    background-color: #ffffff;
+    background-image: none;
+    border-color: #9aa6b2;
+    color: #182430;
+}
+
+popover.menu contents,
+popover > contents {
+    background-color: #162436;
+    color: #ffffff;
+    border: 1px solid #2b3e52;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.lh-window.light popover.menu contents,
+.lh-window.light popover > contents {
+    background-color: #ffffff;
+    color: #182430;
+    border: 1px solid #c6d0da;
+}
+
+/* Popup Overlay & Panel (664x489, 8px rounded corners) */
+.lh-popup-backdrop {
+    background-color: rgba(6, 11, 18, 0.72);
+}
+
+.lh-popup-panel {
+    background-color: #132031;
+    border: 1px solid #1e3044;
+    border-radius: 8px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+}
+
+.lh-window.light .lh-popup-panel {
+    background-color: #f4f7fa;
+    border: 1px solid #c4cfd9;
+}
+
+.lh-popup-titlebar {
+    min-height: 32px;
+    background-color: #0d1724;
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    padding: 0 6px 0 12px;
+}
+
+.lh-window.light .lh-popup-titlebar {
+    background-color: #e4eaf0;
+}
+
+.lh-popup-close {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+.lh-popup-close:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Thin Scrollbar */
+scrolledwindow scrollbar {
+    background: transparent;
+    border: none;
+}
+
+scrolledwindow scrollbar slider {
+    min-width: 5px;
+    min-height: 5px;
+    border-radius: 3px;
+    background-color: rgba(140, 155, 170, 0.40);
+    margin: 2px;
+}
+
+scrolledwindow scrollbar slider:hover {
+    background-color: rgba(0, 226, 255, 0.65);
+}

@@ -64,12 +64,19 @@ It matches Nahimic's structure and settings, not its output sample for sample. T
 | Part | Linhimic |
 |---|---|
 | Virtual surround | Own spherical-head model. Nahimic's measured head filters are its property and are not included |
+| Surround type | Five variants of that model: head size, speaker angles, rear shading and surround level. Type 1 is the standard one. Windows offers five head filters; these are not copies of them |
+| Night mode | A steeper compressor (reference -24 dB, rate 0.75) and a -9 dBFS ceiling. Own design |
 | Upmix, reverb, limiter, noise suppression | Own designs using the timings above |
 | Equalizer | Band gains are solved so that the response equals the sliders; bandwidth is a design choice |
 | Echo cancellation | PipeWire's WebRTC module |
+| Speaker correction | For subsystem `146213E8` only: a minimum-phase filter computed at start from the 14 rounded points above, level below 40 Hz and above 16 kHz. The original filter's phase and fine detail are not reproduced |
+| Smart | Picks Communication, Gaming, Movie or Music from the applications playing (role, name, program), in that order, and holds the choice for 4 seconds. How Windows chooses was not examined |
+| Easy Surround | A second PipeWire process takes the rear and side channels from our device to the second one, with a delay. Stereo material: a copy of the front. The two devices have separate clocks, so set the delay by ear |
+| Sound Sharing | A loopback from what the first device plays to the second one |
+| Sound Tracker | A radar in the control panel, from the loudness of each channel. Stereo sources give a left to right position only. It is not drawn over games |
 
-Not included: Sound Tracker (the on-screen direction radar), Sound Sharing, per-application profiles, automatic profile switching (what "Smart" does on Windows; here Smart is simply neutral), beamforming, and Nahimic's volume-dependent attenuator.
+Not included: per-application profiles, beamforming, lateral sound cancellation on the microphone, Nahimic's volume-dependent attenuator, and an on-screen overlay.
 
 ## Tests
 
-`make check` measures the engine and tests the app logic. `tests/integration.sh` plays audio through a real PipeWire session with simulated cards. `tests/install_test.sh` installs the `.deb` on a clean Ubuntu 24.04 with systemd. They ran on PipeWire 1.0.5 (Ubuntu 24.04) and 1.6.12 (Fedora). Physical sound hardware was not tested.
+`make check` measures the engine and tests the app logic. `tests/integration.sh` plays audio through a real PipeWire session with simulated cards. `tests/install_test.sh` installs the `.deb` or `.rpm` on a clean system with systemd. `tests/gui_shot.py` clicks through the control panel on a virtual screen. They ran on PipeWire 1.0.5 (Ubuntu 24.04) and 1.6.12 (Fedora). Physical sound hardware was not tested.

@@ -6,11 +6,13 @@
     "amount": 1.0,
     "upmix": true,
     "reverb": true,
-    "reverb_db": -10.0
+    "reverb_db": -10.0,
+    "type": 1
    },
    "loudness": {
     "on": true,
-    "level": 1.0
+    "level": 1.0,
+    "night": false
    },
    "voice": {
     "on": true,
@@ -47,11 +49,13 @@
     "amount": 1.0,
     "upmix": true,
     "reverb": true,
-    "reverb_db": -10.0
+    "reverb_db": -10.0,
+    "type": 1
    },
    "loudness": {
     "on": true,
-    "level": 1.0
+    "level": 1.0,
+    "night": false
    },
    "voice": {
     "on": true,
@@ -88,11 +92,13 @@
     "amount": 1.0,
     "upmix": false,
     "reverb": false,
-    "reverb_db": -10.0
+    "reverb_db": -10.0,
+    "type": 1
    },
    "loudness": {
     "on": true,
-    "level": 1.0
+    "level": 1.0,
+    "night": false
    },
    "voice": {
     "on": true,
@@ -129,11 +135,13 @@
     "amount": 1.0,
     "upmix": true,
     "reverb": true,
-    "reverb_db": -10.0
+    "reverb_db": -10.0,
+    "type": 1
    },
    "loudness": {
     "on": false,
-    "level": 1.0
+    "level": 1.0,
+    "night": false
    },
    "voice": {
     "on": true,
@@ -170,11 +178,13 @@
     "amount": 1.0,
     "upmix": false,
     "reverb": false,
-    "reverb_db": -10.0
+    "reverb_db": -10.0,
+    "type": 1
    },
    "loudness": {
     "on": false,
-    "level": 0.0
+    "level": 0.0,
+    "night": false
    },
    "voice": {
     "on": false,

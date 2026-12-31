@@ -37,7 +37,8 @@ class Plugin:
             if k & 8: (self.ai if k & 1 else self.ao).append(i)
             else:
                 v = C.c_float(0); self.c[n] = v; self.d.connect(self.h, i, C.pointer(v))
-        self.set(**{'Power': 1}); self.set(**ctl); self.d.activate(self.h)
+        if 'Power' in self.c: self.set(Power=1)
+        self.set(**ctl); self.d.activate(self.h)
     def set(self, **kw):
         for k, v in kw.items(): self.c[k.replace('_', ' ')].value = v
     def run(self, x, block=256):
@@ -70,9 +71,102 @@ EQF = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 EQN = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k']
 BASE = {'EQ_On': 0}
 
+SUR = {'Surround_On': 1, 'Surround_Amount': 1, 'Upmix_On': 1, 'Reverb_On': 0, 'Reverb_Gain': -10}
+
+def surround_types(rng):
+    x = rng.standard_normal((2, 48000)) * .05
+    w = rng.standard_normal((8, 48000)) * .02
+    for hp, nm in ((1, 'headphones'), (0, 'speakers')):
+        out = [Plugin('linhimic_71', Surround_Headphones=hp, Surround_Type=t, **SUR).run(w)[:, 4800:] for t in range(1, 6)]
+        diff = [db(np.std(out[a] - out[b]) / np.std(out[a])) for a in range(5) for b in range(a + 1, 5)]
+        check(f'five surround types sound different ({nm}, 7.1)', min(diff) > -14, f'closest pair differs by {min(diff):.1f} dB')
+        out = [Plugin('linhimic_stereo', Surround_Headphones=hp, Surround_Type=t, **SUR).run(x)[:, 4800:] for t in range(1, 6)]
+        diff = [db(np.std(out[a] - out[b]) / np.std(out[a])) for a in range(5) for b in range(a + 1, 5)]
+        check(f'five surround types differ on stereo ({nm})', min(diff) > (-14 if hp else -30), f'closest pair differs by {min(diff):.1f} dB')
+    fr = [50, 100, 300, 700, 1500, 3000, 6000, 10000]
+    worst = [np.abs(resp(Plugin('linhimic_stereo', Surround_Headphones=hp, Surround_Type=t, **SUR), fr)).max()
+             for t in range(1, 6) for hp in (0, 1)]
+    check('every type keeps voices natural', max(worst) < 1.0, f'{max(worst):.2f} dB')
+    for hp in (0, 1):
+        for t in range(2, 6):
+            x = rng.standard_normal((2, 96000)) * .05
+            o = Plugin('linhimic_stereo', Surround_Headphones=hp, Surround_Type=t, **SUR).run(x)[:, 24000:]
+            F = np.fft.rfftfreq(o.shape[1], 1 / 48000); P = np.mean(np.abs(np.fft.rfft(o)) ** 2, 0); X = np.mean(np.abs(np.fft.rfft(x[:, 24000:])) ** 2, 0)
+            bands = [(60, 150), (300, 600), (600, 1200), (1200, 2500), (2500, 5000), (5000, 10000), (10000, 18000)]
+            g = [10 * np.log10(P[(F > a) & (F < b)].mean() / X[(F > a) & (F < b)].mean()) for a, b in bands]
+            check(f'type {t} tonal balance (headphones={hp})', max(g) - min(g) < 7, np.round(g, 1))
+    # changing the type in the middle of a tone must not click
+    t = np.arange(24000) / 48000; s = .1 * np.sin(2 * np.pi * 300 * t)
+    x = np.zeros((8, 24000)); x[6] = s; p = Plugin('linhimic_71', Surround_Headphones=1, **SUR)
+    parts = [p.run(x)]
+    for k in (4, 2, 5, 1):
+        p.set(Surround_Type=k); parts.append(p.run(x))
+    y = np.concatenate(parts, 1)[:, 12000:]
+    jump = np.abs(np.diff(y, 2)).max(); steady = max(np.abs(np.diff(a[:, -4800:], 2)).max() for a in parts)
+    check('changing the surround type does not click', jump < 1.5 * steady + 1e-4, f'{jump:.5f} vs steady {steady:.5f}')
+
+def night(rng):
+    def level(night_on, L, secs=2):
+        return resp(Plugin('linhimic_stereo', Loudness_On=1, Loudness_Level=1, Night_On=night_on), [1000], amp=10 ** (L / 20), secs=secs)[0, 0] + L
+    day = {L: level(0, L) for L in (-45, -12, -3)}; dark = {L: level(1, L) for L in (-45, -12, -3)}
+    check('night mode: loud passages clearly lower', dark[-3] < day[-3] - 4 and dark[-12] < day[-12] - 4,
+          f'-3 dB: {day[-3]:.1f} -> {dark[-3]:.1f}, -12 dB: {day[-12]:.1f} -> {dark[-12]:.1f}')
+    check('night mode: quiet passages stay audible', dark[-45] > -40, f'-45 dB comes out at {dark[-45]:.1f} dB')
+    x = np.zeros((2, 48000)); x[:, 24000:] = .9
+    x *= np.sin(2 * np.pi * 1000 * np.arange(48000) / 48000)
+    o = Plugin('linhimic_stereo', Loudness_On=1, Night_On=1, Volume_Boost=6).run(x)
+    check('night mode: even a sudden bang stays low', np.abs(o).max() < .36, f'peak {np.abs(o).max():.3f}')
+    a = level(0, -3); b = resp(Plugin('linhimic_stereo', Night_On=1), [1000], amp=10 ** (-3 / 20))[0, 0]
+    check('night needs smart loudness to be on', abs(b) < .1, f'{b:.2f} dB')
+    s = .3 * np.sin(2 * np.pi * 200 * np.arange(24000) / 48000); p = Plugin('linhimic_stereo', Loudness_On=1)
+    u = p.run([s, s]); p.set(Night_On=1); v = p.run([s, s]); p.set(Night_On=0); w = p.run([s, s])
+    y = np.concatenate([u, v, w], 1)[0, 12000:]
+    check('switching night mode does not click', np.abs(np.diff(y, 2)).max() < 2 * np.abs(np.diff(u[0, -4800:], 2)).max() + 1e-4)
+
+def easy_surround(rng):
+    x = np.zeros((8, 48000)); x[4] = x[6] = rng.standard_normal(48000) * .02
+    o = Plugin('linhimic_71', Surround_On=1, Upmix_On=0, Reverb_On=0, Rear_Out=1).run(x)
+    check('rear channels leave the front when a second device plays them', np.abs(o[:, 4800:]).max() < 1e-6)
+    s = .1 * np.sin(2 * np.pi * 500 * np.arange(48000) / 48000)
+    o = Plugin('linhimic_stereo', Front_Gain=-6).run([s, s])
+    check('front volume for easy surround', abs(db(np.std(o[0, 4800:]) / np.std(s)) + 6) < .05, f'{db(np.std(o[0, 4800:]) / np.std(s)):.2f} dB')
+    x = rng.standard_normal((8, 48000)) * .1
+    x = x.astype(np.float32)
+    o = Plugin('linhimic_rear', Copy_Front=1, Delay=0).run(x)
+    check('rear plugin: stereo material is a copy of the front', np.allclose(o, x[:2], atol=1e-6))
+    o = Plugin('linhimic_rear', Copy_Front=0, Delay=25).run(x); d = 1200
+    check('rear plugin: rear and side channels, 25 ms later', np.allclose(o[0, d:], (x[4] + x[6])[:-d], atol=1e-6)
+          and np.allclose(o[1, d:], (x[5] + x[7])[:-d], atol=1e-6) and np.abs(o[:, :d]).max() == 0)
+    o = Plugin('linhimic_rear', 96000, Copy_Front=1, Delay=300).run(x)
+    check('rear plugin: longest delay at 96 kHz', np.allclose(o[:, 28800:], x[:2, :-28800], atol=1e-6))
+    s = .2 * np.sin(2 * np.pi * 200 * np.arange(12000) / 48000); w = np.zeros((8, 12000)); w[0] = w[1] = w[4] = s; w[5] = s
+    p = Plugin('linhimic_rear', Copy_Front=1, Delay=10); parts = [p.run(w)]
+    for c, d in ((1, 140), (0, 140), (0, 3)):
+        p.set(Copy_Front=c, Delay=d); parts.append(p.run(w))
+    y = np.concatenate(parts, 1)[0, 4800:]
+    check('rear plugin: changes do not click', np.abs(np.diff(y, 2)).max() < 3 * np.abs(np.diff(s, 2)).max(), f'{np.abs(np.diff(y, 2)).max():.5f}')
+
+def builtin_filter():
+    sys.path.insert(0, os.path.join(ROOT, 'app'))
+    from linhimic import audio
+    import json
+    points = json.load(open(os.path.join(ROOT, 'data', 'speakers.json')))['146213E8']
+    check('the built-in curve is the 14 published points', len(points) == 14 and points[4] == [250, 7.9])
+    with tempfile.TemporaryDirectory() as td:
+        f = os.path.join(td, 'b.wav'); audio.write_float_wav(f, 48000, [audio.min_phase(points)])
+        libc = C.CDLL(None); libc.setenv(b'LINHIMIC_IR', f.encode(), 1)
+        for fs in (48000, 44100):
+            F = [p[0] for p in points if p[0] >= 100]
+            got = resp(Plugin('linhimic_stereo', fs, Correction_On=1), F, amp=.01)[:, 0]
+            err = np.abs(got - [p[1] for p in points if p[0] >= 100]).max()
+            check(f'built-in filter follows the curve at {fs} Hz', err < 1.5, f'max error {err:.2f} dB')
+        low = resp(Plugin('linhimic_stereo', Correction_On=1), [20, 30, 40], amp=.01)[:, 0]
+        check('built-in filter never boosts below its lowest point', low.max() < -15, low.round(1))
+        libc.unsetenv(b'LINHIMIC_IR')
+
 def main():
     os.environ.pop('LINHIMIC_IR', None); os.environ['XDG_CONFIG_HOME'] = '/nonexistent'
-    check('three plugins exported', set(DESC) == {'linhimic_stereo', 'linhimic_71', 'linhimic_mic'}, ', '.join(DESC))
+    check('four plugins exported', set(DESC) == {'linhimic_stereo', 'linhimic_71', 'linhimic_mic', 'linhimic_rear'}, ', '.join(DESC))
 
     for fs in (44100, 48000, 96000):
         r = resp(Plugin('linhimic_stereo', fs), [40, 100, 200, 250, 1000, 5000, 15000])
@@ -154,6 +248,8 @@ def main():
     x = np.zeros((8, 24000)); x[3] = .1 * np.sin(2 * np.pi * 50 * np.arange(24000) / 48000)
     check('7.1: subwoofer channel is kept', np.abs(Plugin('linhimic_71', **sur).run(x)[:, 12000:]).max() > .06)
 
+    surround_types(rng); night(rng); easy_surround(rng); builtin_filter()
+
     # correction filter: compare with numpy convolution, also at another rate
     h = rng.standard_normal((2, 2048)) * np.exp(-np.arange(2048) / 200) * .1; h[:, 0] = 1; h = h.astype(np.float32)
     with tempfile.TemporaryDirectory() as td:
@@ -168,6 +264,15 @@ def main():
         F = [100, 1000, 8000]; r = resp(Plugin('linhimic_stereo', 44100, Correction_On=1), F)
         k = np.exp(-2j * np.pi * np.outer(F, np.arange(2048)) / 48000); want = db(k @ h.T)
         check('correction file is resampled for 44.1 kHz', np.abs(r - want).max() < .3, f'{np.abs(r-want).max():.2f} dB')
+        # a filter of a full second, far beyond the first partitions
+        long = np.zeros((2, 48000), np.float32); long[:, 0] = 1; long[:, 40000] = .5
+        b = long.T.tobytes()
+        open(f, 'wb').write(b'RIFF' + struct.pack('<I', 36 + len(b)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 3, 2, 48000, 384000, 8, 32) + b'data' + struct.pack('<I', len(b)) + b)
+        imp = np.zeros((2, 48000)); imp[:, 0] = .1
+        base = Plugin('linhimic_stereo').run(imp); o = Plugin('linhimic_stereo', Correction_On=1).run(imp)
+        want = base.copy(); want[:, 40000:] += .5 * base[:, :8000]
+        e = np.abs(o - want).max()
+        check('a one second filter is played in full', e < 1e-4 and np.abs(o[0, 40000:40500]).max() > .02, f'max error {e:.1e}')
         for bad in (b'', b'RIFF', b'junk' * 50, b'RIFF\0\0\0\0WAVEfmt \xff\xff\xff\xff', b'RIFF\0\0\0\0WAVEdata\xff\xff\xff\xff12'):
             open(f, 'wb').write(bad); Plugin('linhimic_stereo', Correction_On=1).run(x[:, :512])
         check('damaged correction files are ignored safely', True)
